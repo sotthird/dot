@@ -137,4 +137,7 @@ const app_t usage_app = {
     .create_ui = create_ui,
     .parse = parse,
     .update = update,
+    .suspend = usage_ui_suspend,
+    .resume = usage_ui_resume,
+    .fullscreen = usage_ui_fullscreen,
 };

@@ -13,5 +13,9 @@ use in this project (restructured, and adapted to its board abstraction and LVGL
   firmware/components/board/lcd_2_16/    (CO5300 init sequence and pin map)
   firmware/components/board/lvgl_port.c
 
+The files firmware/main/apps/usage/fonts/usage_font_*.c are generated from Space Mono Bold,
+Copyright 2016 The Space Mono Project Authors, under the SIL Open Font License 1.1 (see OFL.txt
+in that directory).
+
 All other code in this repository (firmware/main/, host/, and project configuration) is
 original to this project.

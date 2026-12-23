@@ -70,4 +70,5 @@ const app_t spotify_app = {
     .parse = parse,
     .update = update,
     .image = image,
+    .fullscreen = spotify_ui_fullscreen,
 };

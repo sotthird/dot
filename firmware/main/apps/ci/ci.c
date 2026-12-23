@@ -65,4 +65,5 @@ const app_t ci_app = {
     .update = update,
     .suspend = suspend,
     .resume = resume,
+    .fullscreen = ci_ui_fullscreen,
 };

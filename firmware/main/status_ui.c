@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include "app.h"
 #include "board.h"
 #include "driver/usb_serial_jtag.h"
 #include "lvgl.h"
@@ -104,7 +105,24 @@ static lv_obj_t* make_icon(lv_obj_t* row, unsigned index, const char* symbol) {
     return label;
 }
 
+/* Wake the screen when something is connected or lost. Battery percentages do not count, and
+ * neither does a radio moving between off and trying. */
+static void wake_on_change(void) {
+    static int last = -1;
+    static bool power;
+    int percent;
+    bool charging, usb_power;
+    if (board_battery_read(&percent, &charging, &usb_power))
+        power = usb_power; /* a failed read is not a change */
+    int now = usb_serial_jtag_is_connected() | (radio_wifi_state() == RADIO_CONNECTED) << 1 |
+              (radio_ble_state() == RADIO_CONNECTED) << 2 | power << 3;
+    if (last >= 0 && now != last)
+        app_wake();
+    last = now;
+}
+
 static void poll_cb(lv_timer_t* timer) {
+    wake_on_change();
     set_color(usb_icon, usb_serial_jtag_is_connected() ? COLOR_OK : COLOR_OFF);
     set_color(wifi_icon, radio_color(radio_wifi_state()));
     set_color(ble_icon, radio_color(radio_ble_state()));

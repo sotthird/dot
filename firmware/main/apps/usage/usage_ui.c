@@ -2,43 +2,76 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
+#include "sdkconfig.h"
 #include "usage.h"
+#include "usage_bar.h"
+#include "usage_digits.h"
 #include "usage_math.h"
+
+LV_FONT_DECLARE(usage_font_92);
+LV_FONT_DECLARE(usage_font_34);
 
 #define COL_BG 0x121212 /* the status row fades into this */
 #define COL_PANEL 0x1f1f1e
-#define COL_TRACK 0x2a2a28
 #define COL_TEXT 0xfaf9f5
 #define COL_DIM 0xb0aea5
-#define COL_GREEN 0x788c5d
 #define COL_AMBER 0xd97757
-#define COL_RED 0xc0392b
+#define COL_OK 0x9db37f
 
 #define PANEL_X 40
 #define PANEL_W 400
-#define PANEL_H 165
 #define PANEL_PAD 18
-#define BAR_H 24
-#define BAR_Y 66
-#define BAR_W (PANEL_W - 2 * PANEL_PAD)
-#define MARK_W 4
-#define MARK_OVERHANG 5
+#define BIG_Y 64
+#define BIG_H 226
+#define SMALL_Y 302
+#define SMALL_H 108
+#define FULL_X 16
+#define FULL_W 448
+#define FULL_BIG_Y 16
+#define FULL_BIG_H 308
+#define FULL_SMALL_Y 336
+#define FULL_SMALL_H 128
 #define FIVE_HOURS_MIN (5 * 60)
 #define WEEK_MIN (7 * 24 * 60)
 
+#define ROLL_MS 900
+#define FRAME_MS 40
+#define SWEEP_EVERY_MS 3000
+#define SWEEP_MS 1200
+#define SWEEP_REACH 2
+#define SCAN_MS 700 /* one way across, while a tap's refresh is on its way */
+#define SCAN_REACH 3
+#define HEADER_MS 40000 /* how often the window's name pops in over its reset time */
+#define NAME_MS 4000    /* and how long it stays */
+#define FADE_MS 300
+
+/* What a card shows, in thousandths of a percent, so it can glide from one reading to the next. */
 typedef struct {
-    lv_obj_t* pct;
-    lv_obj_t* bar;
-    lv_obj_t* caption;
+    int32_t value, projected, elapsed; /* elapsed is -1 when unknown */
+} shown_t;
+
+typedef struct {
     lv_obj_t* panel;
-    lv_obj_t* mark; /* how far through the window it is now */
+    usage_digits_t digits;
+    usage_bar_t bar;
+    const char* name;
+    lv_obj_t* header;  /* takes turns showing the window's name and `detail` */
+    char detail[32];   /* when it resets; empty until there is a reading */
+    lv_obj_t* outlook; /* where the current pace leads */
+    shown_t from, now, to;
 } window_t;
 
 static lv_obj_t* summary_label;
 static char title[48] = "Claude tokens today"; /* the reading's own top line */
 static char status[48];                        /* replaces it while something is wrong */
 static lv_timer_t* tap_timer;                  /* running while a tap's message is up */
+static lv_timer_t* light_timer;
+static bool scanning;   /* a refresh is on its way */
+static bool dimmed;     /* the reading is old */
+static bool left_alone; /* the framework asked for the full screen */
+static bool filling;    /* and the cards have it */
 static window_t five_hours_win;
 static window_t week_win;
 
@@ -49,56 +82,162 @@ static lv_obj_t* make_label(lv_obj_t* parent, uint32_t color, const lv_font_t* f
     return label;
 }
 
-/* A card in the style of Clawdmeter: the figure at top left, a pill naming the window at top
- * right, a rounded bar, and a dim line of detail beneath. */
-static void make_window(lv_obj_t* scr, window_t* win, const char* pill_text, int y) {
+/* A card: its reset time, or now and then the window's name, at top right, the figure at left, the
+ * bar, and beneath it where the current pace leads. */
+static void make_window(lv_obj_t* scr, window_t* win, const char* name, bool big) {
     lv_obj_t* panel = lv_obj_create(scr);
     lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_pos(panel, PANEL_X, y);
-    lv_obj_set_size(panel, PANEL_W, PANEL_H);
+    lv_obj_set_pos(panel, PANEL_X, big ? BIG_Y : SMALL_Y);
+    lv_obj_set_size(panel, PANEL_W, big ? BIG_H : SMALL_H);
     lv_obj_set_style_bg_color(panel, lv_color_hex(COL_PANEL), 0);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(panel, 0, 0);
     lv_obj_set_style_radius(panel, 16, 0);
-    lv_obj_set_style_pad_all(panel, PANEL_PAD, 0);
-
-    win->pct = make_label(panel, COL_TEXT, &lv_font_montserrat_48);
-    lv_label_set_text(win->pct, "--");
-    lv_obj_set_pos(win->pct, 0, 0);
-
-    lv_obj_t* pill = make_label(panel, COL_TEXT, &lv_font_montserrat_20);
-    lv_label_set_text(pill, pill_text);
-    lv_obj_set_style_bg_color(pill, lv_color_hex(COL_TRACK), 0);
-    lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_hor(pill, 16, 0);
-    lv_obj_set_style_pad_ver(pill, 6, 0);
-    lv_obj_align(pill, LV_ALIGN_TOP_RIGHT, 0, 4);
-
-    win->bar = lv_bar_create(panel);
-    lv_obj_set_pos(win->bar, 0, BAR_Y);
-    lv_obj_set_size(win->bar, BAR_W, BAR_H);
-    lv_bar_set_range(win->bar, 0, 100);
-    lv_bar_set_value(win->bar, 0, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(win->bar, lv_color_hex(COL_TRACK), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(win->bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(win->bar, 6, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(win->bar, lv_color_hex(COL_GREEN), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_opa(win->bar, LV_OPA_COVER, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(win->bar, 6, LV_PART_INDICATOR);
-
-    win->caption = make_label(panel, COL_DIM, &lv_font_montserrat_20);
-    lv_label_set_text(win->caption, "");
-    lv_obj_set_pos(win->caption, 0, 100);
-
-    win->mark = lv_obj_create(panel);
-    lv_obj_remove_style_all(win->mark);
-    lv_obj_remove_flag(win->mark, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(win->mark, MARK_W, BAR_H + 2 * MARK_OVERHANG);
-    lv_obj_set_style_bg_color(win->mark, lv_color_hex(COL_TEXT), 0);
-    lv_obj_set_style_bg_opa(win->mark, LV_OPA_COVER, 0);
-    lv_obj_add_flag(win->mark, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_pad_all(panel, 0, 0);
     win->panel = panel;
+
+    const int inner = PANEL_W - 2 * PANEL_PAD;
+    usage_digits_create(&win->digits, panel, big ? &usage_font_92 : &usage_font_34, &usage_font_34,
+                        PANEL_PAD, big ? 76 : 26, big ? 260 : 200, lv_color_hex(COL_TEXT));
+
+    usage_bar_create(&win->bar, panel, PANEL_PAD, big ? 126 : 48, inner, big ? 46 : 16);
+
+    const lv_font_t* small_print = big ? &lv_font_montserrat_20 : &lv_font_montserrat_16;
+    win->name = name;
+    win->header = make_label(panel, COL_TEXT, small_print);
+    lv_label_set_text(win->header, name);
+    lv_obj_align(win->header, LV_ALIGN_TOP_RIGHT, -PANEL_PAD, big ? 14 : 16);
+    win->outlook = make_label(panel, COL_OK, small_print);
+    lv_label_set_text(win->outlook, "");
+    lv_obj_align(win->outlook, LV_ALIGN_BOTTOM_RIGHT, -PANEL_PAD, big ? -8 : -6);
+
+    win->now = win->to = (shown_t){0, 0, -1};
+}
+
+static void show(window_t* win) {
+    usage_bar_set(&win->bar, win->now.value, win->now.projected, win->now.elapsed);
+    if (!win->digits.text[0])
+        usage_digits_set_value(&win->digits, win->now.value);
+}
+
+static int32_t between(int32_t from, int32_t to, int32_t k) {
+    return from + (int32_t)((int64_t)(to - from) * k / 1000);
+}
+
+static void roll_cb(void* var, int32_t k) {
+    window_t* win = var;
+    win->now.value = between(win->from.value, win->to.value, k);
+    win->now.projected = between(win->from.projected, win->to.projected, k);
+    /* The arrow glides too, unless it is only now appearing or going away */
+    win->now.elapsed = win->from.elapsed < 0 || win->to.elapsed < 0
+                           ? win->to.elapsed
+                           : between(win->from.elapsed, win->to.elapsed, k);
+    show(win);
+}
+
+static void glide_to(window_t* win, shown_t to) {
+    if (to.value == win->to.value && to.projected == win->to.projected &&
+        to.elapsed == win->to.elapsed) {
+        show(win);
+        return;
+    }
+    win->from = win->now;
+    win->to = to;
+
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, win);
+    lv_anim_set_exec_cb(&anim, roll_cb);
+    lv_anim_set_values(&anim, 0, 1000);
+    lv_anim_set_duration(&anim, ROLL_MS);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_start(&anim);
+}
+
+/* The light on one bar: a scan back and forth while refreshing, else a sweep along the filled
+ * blocks every few seconds, else (an old reading) nothing. */
+static void light(window_t* win, uint32_t now_ms) {
+    if (scanning) {
+        int32_t k = now_ms % (2 * SCAN_MS);
+        if (k > SCAN_MS)
+            k = 2 * SCAN_MS - k;
+        usage_bar_set_light(&win->bar, k * (USAGE_BAR_BLOCKS - 1) * 1000 / SCAN_MS, SCAN_REACH,
+                            false);
+        return;
+    }
+    int32_t at = USAGE_BAR_NO_LIGHT;
+    uint32_t phase = now_ms % SWEEP_EVERY_MS;
+    if (!dimmed && phase < SWEEP_MS) {
+        int filled = win->now.value * USAGE_BAR_BLOCKS / 100000;
+        at = -SWEEP_REACH * 1000 + (int32_t)phase * (filled + 2 * SWEEP_REACH) * 1000 / SWEEP_MS;
+    }
+    usage_bar_set_light(&win->bar, at, SWEEP_REACH, true);
+}
+
+/* The reset time, giving way to the window's name now and then; both cards together, fading out
+ * and back in. Before the first reading there is only the name. */
+static void show_header(window_t* win, uint32_t now_ms) {
+    uint32_t into = now_ms % HEADER_MS;
+    bool detail = into >= NAME_MS && win->detail[0];
+    const char* text = detail ? win->detail : win->name;
+    if (strcmp(lv_label_get_text(win->header), text) != 0) {
+        lv_label_set_text(win->header, text);
+        lv_obj_set_style_text_color(win->header, lv_color_hex(detail ? COL_DIM : COL_TEXT), 0);
+    }
+
+    /* How far from the nearest changeover: into the name, or back to the time */
+    uint32_t edge = into < NAME_MS
+                        ? (into < NAME_MS - into ? into : NAME_MS - into)
+                        : (into - NAME_MS < HEADER_MS - into ? into - NAME_MS : HEADER_MS - into);
+    lv_opa_t opa = edge < FADE_MS && win->detail[0] ? LV_OPA_COVER * edge / FADE_MS : LV_OPA_COVER;
+    if (lv_obj_get_style_text_opa(win->header, LV_PART_MAIN) != opa)
+        lv_obj_set_style_text_opa(win->header, opa, 0);
+}
+
+static void light_cb(lv_timer_t* timer) {
+    uint32_t now_ms = lv_tick_get();
+    light(&five_hours_win, now_ms);
+    light(&week_win, now_ms);
+    show_header(&five_hours_win, now_ms);
+    show_header(&week_win, now_ms);
+}
+
+static void show(window_t* win);
+
+/* The cards' places: the usual ones, or filling the screen. */
+static void place_window(window_t* win, bool big, bool full) {
+    int x = full ? FULL_X : PANEL_X, w = full ? FULL_W : PANEL_W;
+    int y = big ? (full ? FULL_BIG_Y : BIG_Y) : (full ? FULL_SMALL_Y : SMALL_Y);
+    int h = big ? (full ? FULL_BIG_H : BIG_H) : (full ? FULL_SMALL_H : SMALL_H);
+    lv_obj_set_pos(win->panel, x, y);
+    lv_obj_set_size(win->panel, w, h);
+    usage_digits_place(&win->digits, PANEL_PAD, big ? (full ? 110 : 76) : (full ? 32 : 26));
+    usage_bar_place(&win->bar, PANEL_PAD, big ? (full ? 176 : 126) : (full ? 60 : 48),
+                    w - 2 * PANEL_PAD, big ? (full ? 68 : 46) : (full ? 24 : 16));
+}
+
+/* The top line stays whenever it says something is wrong, or answers a tap. */
+static void apply_layout(void) {
+#if CONFIG_DOT_BOARD_AMOLED_2_16 /* the round screen has no room to grow into */
+    bool full = left_alone && !status[0] && !tap_timer;
+    if (full == filling)
+        return;
+    filling = full;
+    if (full)
+        lv_obj_add_flag(summary_label, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_remove_flag(summary_label, LV_OBJ_FLAG_HIDDEN);
+    place_window(&five_hours_win, true, full);
+    place_window(&week_win, false, full);
+    lv_obj_update_layout(lv_obj_get_parent(summary_label));
+    show(&five_hours_win);
+    show(&week_win);
+#endif
+}
+
+void usage_ui_fullscreen(bool on) {
+    left_alone = on;
+    apply_layout();
 }
 
 static void show_top_line(void) {
@@ -106,6 +245,7 @@ static void show_top_line(void) {
 }
 
 static void end_tap_message(void) {
+    scanning = false;
     if (tap_timer) {
         lv_timer_delete(tap_timer);
         tap_timer = NULL;
@@ -115,6 +255,7 @@ static void end_tap_message(void) {
 static void tap_timeout_cb(lv_timer_t* timer) {
     end_tap_message();
     show_top_line();
+    apply_layout();
 }
 
 /* A tap anywhere refreshes the usage; the top line says what came of it until the next reading
@@ -134,8 +275,12 @@ static void tapped_cb(lv_event_t* e) {
     }
     lv_label_set_text(summary_label, buf);
     /* If no reading arrives (the request failed), do not leave the message up */
+    bool was_scanning = scanning;
     end_tap_message();
+    /* A second, too-early tap does not stop the scan the first one started */
+    scanning = was_scanning || strcmp(buf, "Refreshing...") == 0;
     tap_timer = lv_timer_create(tap_timeout_cb, 6000, NULL);
+    apply_layout();
 }
 
 void usage_ui_create(lv_obj_t* scr) {
@@ -146,55 +291,109 @@ void usage_ui_create(lv_obj_t* scr) {
     lv_obj_align(summary_label, LV_ALIGN_TOP_MID, 0, 28);
 
     lv_obj_add_event_cb(scr, tapped_cb, LV_EVENT_CLICKED, NULL);
-    make_window(scr, &five_hours_win, "5 hours", 68);
-    make_window(scr, &week_win, "7 days", 68 + PANEL_H + 12);
+    make_window(scr, &five_hours_win, "5 hours", true);
+    make_window(scr, &week_win, "7 days", false);
+    lv_obj_update_layout(scr); /* the bars need their positions to redraw single blocks */
+    light_timer = lv_timer_create(light_cb, FRAME_MS, NULL);
 }
 
-static uint32_t level_color(int pct) {
-    if (pct >= 80)
-        return COL_RED;
-    if (pct >= 50)
-        return COL_AMBER;
-    return COL_GREEN;
+void usage_ui_suspend(void) {
+    if (!light_timer)
+        return;
+    lv_timer_pause(light_timer);
+    end_tap_message();
+    /* Jump to where each card was heading: nothing should move off screen */
+    window_t* wins[] = {&five_hours_win, &week_win};
+    for (int i = 0; i < 2; i++) {
+        lv_anim_delete(wins[i], roll_cb);
+        wins[i]->now = wins[i]->to;
+        usage_bar_set_light(&wins[i]->bar, USAGE_BAR_NO_LIGHT, SWEEP_REACH, true);
+        show(wins[i]);
+        show_header(wins[i], NAME_MS + FADE_MS); /* back to the reset time */
+        lv_obj_set_style_text_opa(wins[i]->header, LV_OPA_COVER, 0);
+    }
+    show_top_line();
 }
 
-/* Show a window as a percentage of its budget over a bar, with the token count beneath. With no
- * budget (a negative percentage) the token count takes the place of the percentage. */
+void usage_ui_resume(void) {
+    if (light_timer)
+        lv_timer_resume(light_timer);
+}
+
+static void format_duration(char* out, size_t size, int minutes) {
+    if (minutes < 60)
+        snprintf(out, size, "%dm", minutes);
+    else if (minutes < 1440)
+        snprintf(out, size, "%dh %dm", minutes / 60, minutes % 60);
+    else
+        snprintf(out, size, "%dd %dh", minutes / 1440, (minutes % 1440) / 60);
+}
+
+/* Where the pace leads, from the reading as it arrived. Nothing for an old reading. */
+static void set_outlook(window_t* win, int pct, int left_at_reading, int window_min, int age_min) {
+    int projected = usage_projected_pct(pct, left_at_reading, window_min);
+    char buf[32] = "", time[16];
+    uint32_t color = COL_OK;
+
+    if (pct >= 100) {
+        snprintf(buf, sizeof(buf), "Full");
+        color = COL_AMBER;
+    } else if (age_min >= 4 || projected < 0) {
+        /* too old, or too early, to say */
+    } else if (projected > 100) {
+        int to_full = usage_minutes_to_full(pct, left_at_reading, window_min) - age_min;
+        format_duration(time, sizeof(time), to_full > 0 ? to_full : 0);
+        snprintf(buf, sizeof(buf), "Full in %s", time);
+        color = COL_AMBER;
+    } else {
+        snprintf(buf, sizeof(buf), "On pace for %d%%", projected);
+    }
+    lv_label_set_text(win->outlook, buf);
+    lv_obj_set_style_text_color(win->outlook, lv_color_hex(color), 0);
+}
+
+/* Show a window as a percentage of its budget, with the reset time beside it. With
+ * no budget (a negative percentage) the token count takes the place of the percentage. */
 static void set_window(window_t* win, const char* tokens, const char* pct_text,
                        const char* reset_text, int window_min, int age_min) {
-    char buf[32];
+    char buf[32], time[16];
     int pct = atoi(pct_text);
-    int reset = usage_minutes_left(atoi(reset_text), age_min);
-    int elapsed = usage_elapsed_pct(reset, window_min);
-
-    if (pct < 0 || elapsed < 0) {
-        lv_obj_add_flag(win->mark, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_set_pos(win->mark, (BAR_W - MARK_W) * elapsed / 100, BAR_Y - MARK_OVERHANG);
-        lv_obj_remove_flag(win->mark, LV_OBJ_FLAG_HIDDEN);
-    }
+    int left_at_reading = atoi(reset_text);
+    int left = usage_minutes_left(left_at_reading, age_min);
 
     if (pct < 0) {
-        lv_label_set_text(win->pct, tokens);
-        lv_label_set_text(win->caption, "no usage data");
-        lv_bar_set_value(win->bar, 0, LV_ANIM_ON);
+        lv_anim_delete(win, roll_cb);
+        win->now = win->to = (shown_t){0, 0, -1};
+        usage_digits_set_text(&win->digits, tokens);
+        snprintf(win->detail, sizeof(win->detail), "No usage data");
+        lv_label_set_text(win->outlook, "");
+        show(win);
         return;
     }
-    snprintf(buf, sizeof(buf), "%d%%", pct);
-    lv_label_set_text(win->pct, buf);
-    if (reset < 0)
+
+    if (left < 0)
         snprintf(buf, sizeof(buf), "%s tokens", tokens);
-    else if (reset == 0)
+    else if (left == 0)
         snprintf(buf, sizeof(buf), "Reset due");
-    else if (reset < 60)
-        snprintf(buf, sizeof(buf), "Resets in %dm", reset);
-    else if (reset < 1440)
-        snprintf(buf, sizeof(buf), "Resets in %dh %dm", reset / 60, reset % 60);
-    else
-        snprintf(buf, sizeof(buf), "Resets in %dd %dh", reset / 1440, (reset % 1440) / 60);
-    lv_label_set_text(win->caption, buf);
-    lv_bar_set_value(win->bar, pct > 100 ? 100 : pct, LV_ANIM_ON);
-    lv_obj_set_style_bg_color(win->bar, lv_color_hex(level_color(pct)), LV_PART_INDICATOR);
+    else {
+        format_duration(time, sizeof(time), left);
+        snprintf(buf, sizeof(buf), "Resets in %s", time);
+    }
+    snprintf(win->detail, sizeof(win->detail), "%s", buf);
+    set_outlook(win, pct, left_at_reading, window_min, age_min);
+
+    int projected = age_min >= 4 ? -1 : usage_projected_pct(pct, left_at_reading, window_min);
+    shown_t to = {
+        .value = pct * 1000,
+        .projected = projected < 0 ? 0 : (projected > 100 ? 100 : projected) * 1000,
+        .elapsed = left < 0
+                       ? -1
+                       : (int32_t)((int64_t)(window_min - (left > window_min ? window_min : left)) *
+                                   100000 / window_min),
+    };
+    if (win->digits.text[0])
+        usage_digits_set_value(&win->digits, win->now.value);
+    glide_to(win, to);
 }
 
 void usage_ui_update(const char* today, const char* five_hours, const char* week,
@@ -240,6 +439,7 @@ void usage_ui_set_status(usage_problem_t problem, bool stale, int age_min, bool 
     else
         status[0] = '\0';
 
+    dimmed = stale;
     lv_opa_t opa = stale ? LV_OPA_50 : LV_OPA_COVER;
     lv_obj_set_style_opa(five_hours_win.panel, opa, 0);
     lv_obj_set_style_opa(week_win.panel, opa, 0);
@@ -248,4 +448,5 @@ void usage_ui_set_status(usage_problem_t problem, bool stale, int age_min, bool 
         end_tap_message();
     if (!tap_timer)
         show_top_line();
+    apply_layout();
 }

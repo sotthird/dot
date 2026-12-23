@@ -30,6 +30,12 @@ Apps: `spotify` (now playing) and `equity` (EquityWatch portfolio return), both 
 `ci` (GitHub Actions status), `cpu` (host CPU gauge) and `usage` (Claude Code token usage), which are
 off by default: turn them on under *Dot: Apps* in menuconfig.
 
+### Full screen
+
+After 20 seconds without a touch, the status row and page dots leave and the app on screen grows
+into the space. A touch or swipe, turning the board, or a change in Wi-Fi, Bluetooth, USB or power
+brings them back. The usage cards keep their usual layout while the top line reports a problem.
+
 ### Brightness (AMOLED)
 
 A short press of the PWR button steps the brightness through 5, 15, 30, 60 and 100%, with a small

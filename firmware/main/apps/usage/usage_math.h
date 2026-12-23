@@ -21,6 +21,32 @@ static inline int usage_minutes_left(int reset_min, int age_min) {
     return reset_min > age_min ? reset_min - age_min : 0;
 }
 
+#define USAGE_PROJECT_AFTER_PCT 10 /* earlier than this, a few requests swing it wildly */
+
+/* Where the window ends up, in percent, at the average pace since it started; -1 if it is too
+ * early or too little is known to say. `left_min` is as of when `pct` was read. */
+static inline int usage_projected_pct(int pct, int left_min, int window_min) {
+    int gone = window_min - left_min;
+    if (pct < 0 || left_min <= 0 || window_min <= 0 ||
+        gone * 100 < window_min * USAGE_PROJECT_AFTER_PCT)
+        return -1;
+    return (int)((int64_t)pct * window_min / gone);
+}
+
+/* Minutes from the reading until the window is full at that pace; -1 if it cannot be said. */
+static inline int usage_minutes_to_full(int pct, int left_min, int window_min) {
+    if (pct <= 0 || usage_projected_pct(pct, left_min, window_min) < 0)
+        return -1;
+    return pct >= 100 ? 0 : (100 - pct) * (window_min - left_min) / pct;
+}
+
+/* One column of the odometer showing `milli` thousandths: where its drum stands, in thousandths of
+ * a digit. `place` is 1, 10 or 100. A higher drum turns only while the ones below roll over. */
+static inline int32_t usage_drum_milli(int32_t milli, int32_t place) {
+    int32_t turn = milli % (place * 1000) - (place - 1) * 1000;
+    return milli / (place * 1000) * 1000 + (turn > 0 ? turn : 0);
+}
+
 /* How much of a window has passed, in percent, given the minutes left in it; -1 if unknown. */
 static inline int usage_elapsed_pct(int left_min, int window_min) {
     if (left_min < 0 || window_min <= 0)

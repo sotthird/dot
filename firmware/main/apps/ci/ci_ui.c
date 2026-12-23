@@ -8,6 +8,8 @@
 #define CI_RING_SIZE 250
 #define CI_RING_WIDTH 16
 #define CI_ORB_Y (-20)
+#define CI_FULL_CENTER_SIZE 280
+#define CI_FULL_RING_SIZE 330
 
 /* Per-state palette: gradient base -> darker (center fill), ring rim, rim highlight (pulse). */
 typedef struct {
@@ -302,4 +304,15 @@ void ci_ui_suspend(void) {
 
 void ci_ui_resume(void) {
     ci_ui_update(&ci_last);
+}
+
+void ci_ui_fullscreen(bool on) {
+    if (!ci_center)
+        return;
+    int ring = on ? CI_FULL_RING_SIZE : CI_RING_SIZE;
+    int center = on ? CI_FULL_CENTER_SIZE : CI_CENTER_SIZE;
+    lv_obj_set_size(ci_ring, ring, ring);
+    lv_obj_set_size(ci_center, center, center);
+    lv_obj_align(ci_title_label, LV_ALIGN_BOTTOM_MID, 0, on ? -40 : -92);
+    lv_obj_align(ci_wf_label, LV_ALIGN_BOTTOM_MID, 0, on ? -16 : -68);
 }

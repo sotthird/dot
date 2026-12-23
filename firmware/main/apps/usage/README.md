@@ -1,12 +1,19 @@
 # usage
 
-Claude Code usage, laid out like the Clawdmeter usage screen: a line with today's tokens and
-message count, then a card each for the last 5 hours and the last 7 days. A card shows your real
-plan utilization as a percentage, a rounded bar that turns amber from 50% and red from 80%, and
-when the window resets ("Resets in 4h 55m").
+Claude Code usage: a line with today's tokens and message count, a large card for the last 5 hours
+and a smaller one for the last 7 days. A card shows your real plan utilization as an odometer in
+Space Mono, a bar of 20 blocks running from green through amber (50%) to red (80%), when the window
+resets ("Resets in 4h 55m") and where your pace leads. Every 40 seconds the card's name, "5 hours"
+or "7 days", takes the reset time's place for 4 seconds.
 
-**Pace.** The white tick on each bar is how far through the window you are. A bar filled past its
-tick is being used faster than the window refills.
+**Pace.** The arrow under each bar is how far through the window you are. The bottom right says
+where your average pace since the window started leads: "On pace for 74%", or "Full in 1h 1m" if
+you would run out before the reset. Faint blocks show where you would end up. It is left out for
+the first 10% of a window, and for old readings.
+
+**Motion.** A new reading rolls the digits and fills the bar to it. A light sweeps along the filled
+blocks every 3 seconds, and scans back and forth while a refresh is on its way. Everything stops
+while another app is on screen.
 
 **Old readings.** The countdowns keep running between updates. After 4 minutes without a new
 reading the cards dim and the top line says how old they are, or why, in standalone mode.
@@ -94,9 +101,22 @@ Standalone mode feeds the same line to itself with `--` for the token counts. Th
 
 ## Files
 
-- Firmware: [`usage.c`](usage.c) (parsing), [`usage_standalone.c`](usage_standalone.c) (on-device fetch), [`usage_math.h`](usage_math.h) (back-off and pace), [`usage_ui.c`](usage_ui.c) (the screen)
+- Firmware: [`usage.c`](usage.c) (parsing), [`usage_standalone.c`](usage_standalone.c) (on-device fetch), [`usage_math.h`](usage_math.h) (back-off and projection), [`usage_digits.c`](usage_digits.c) (the odometer), [`usage_bar.c`](usage_bar.c) (the blocks), [`fonts/`](fonts/), [`usage_ui.c`](usage_ui.c) (the screen)
 - Host: [`host/dot_host/apps/usage.py`](../../../../host/dot_host/apps/usage.py)
 
 `dot-host setup` uses a separate set of lines, handled by the firmware whichever app is on screen:
 `CFG:<wifi_ssid|wifi_pass|claude_tok>|<value>` stores a value (the device answers `CFG:OK` or
 `CFG:ERR`), and `CFG:REBOOT` restarts it.
+
+## Fonts
+
+The percentages use [Space Mono](https://github.com/googlefonts/spacemono) Bold, under the
+[SIL Open Font License](fonts/OFL.txt). Only `0-9 % . - k M` are built in. To remake a size, from
+`SpaceMono-Bold.ttf`:
+
+```bash
+npx lv_font_conv@1.5.3 --font SpaceMono-Bold.ttf --symbols '0123456789%.-kM' --size 92 --bpp 4 \
+    --format lvgl --no-compress --lv-include lvgl.h --lv-font-name usage_font_92 -o usage_font_92.c
+```
+
+Then put `/* clang-format off */` on the first line. The other size is 34.

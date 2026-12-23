@@ -3,8 +3,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "app.h"
 #include "esp_log.h"
-#include "status_ui.h"
 
 static const char* TAG = "equity";
 
@@ -20,7 +20,6 @@ static const char* TAG = "equity";
 /* After this long without a touch the title fades away and the figures settle in larger. Nothing
  * here may draw through an off-screen layer (opacity or scaling of a group): LVGL's memory pool
  * here is too small for one and the UI task then hangs. Colours and positions are safe. */
-#define IDLE_MS 20000
 #define IDLE_POLL_MS 500
 #define GLIDE_PX 24 /* the figures rise this far to make room for the top holdings */
 #define ROW_FIRST_Y 70
@@ -224,7 +223,6 @@ static void set_ambient(bool on, bool animated) {
     ambient = on;
     if (animated && on) {
         animate(title_label, title_fade_cb, 0, 255, FADE_MS, 0, lv_anim_path_ease_in_out, NULL);
-        status_ui_set_hidden(true, FADE_MS, 0);
         animate(&glide_token, glide_cb, 0, -GLIDE_PX, GLIDE_MS, GLIDE_AT, lv_anim_path_ease_out,
                 NULL);
         animate(unrealized_label, secondary_fade_cb, 0, 255, SWAP_OUT_MS, SWAP_AT,
@@ -238,7 +236,6 @@ static void set_ambient(bool on, bool animated) {
                 NULL);
         animate(title_label, title_fade_cb, 255, 0, BACK_FADE_MS, BACK_FADE_AT,
                 lv_anim_path_ease_in_out, NULL);
-        status_ui_set_hidden(false, BACK_FADE_MS, BACK_FADE_AT);
         animate(unrealized_label, secondary_fade_cb, 0, 255, SWAP_OUT_MS, BACK_SWAP_AT,
                 lv_anim_path_ease_in_out, swap_in_cb);
     } else {
@@ -253,12 +250,11 @@ static void set_ambient(bool on, bool animated) {
         apply_secondary();
         rows_fade = -1;
         rows_fade_cb(NULL, on ? 0 : 255);
-        status_ui_set_hidden(on, 0, 0);
     }
 }
 
 static void idle_cb(lv_timer_t* timer) {
-    const bool idle = lv_display_get_inactive_time(NULL) >= IDLE_MS;
+    const bool idle = app_is_idle();
     if (idle != ambient)
         set_ambient(idle, true);
 }

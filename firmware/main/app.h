@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -27,7 +28,18 @@ typedef struct {
      * whatever keeps running by itself, such as timers and animations. */
     void (*suspend)(void);
     void (*resume)(void);
+    /* LVGL task, optional: the device has been left alone, so the status row and page dots are
+     * gone and the app may grow into their space; false when they come back. */
+    void (*fullscreen)(bool on);
 } app_t;
+
+/* How long with no touch, turning or connection change before the screen goes full. */
+#define APP_IDLE_MS 20000
+
+/* LVGL task: something worth showing the status row for happened. */
+void app_wake(void);
+/* LVGL task: nothing has happened for APP_IDLE_MS. */
+bool app_is_idle(void);
 
 void app_init(void);
 void app_register(const app_t* app);

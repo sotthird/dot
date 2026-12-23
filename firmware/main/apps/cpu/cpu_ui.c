@@ -2,16 +2,17 @@
 
 #include <stdio.h>
 
+static lv_obj_t* cpu_title;
 static lv_obj_t* cpu_arc;
 static lv_obj_t* cpu_pct_label;
 
 void cpu_ui_create(lv_obj_t* scr) {
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x1a1a2e), 0);
 
-    lv_obj_t* title = lv_label_create(scr);
-    lv_label_set_text(title, "Laptop CPU Usage");
-    lv_obj_set_style_text_color(title, lv_color_hex(0xe0e0e0), 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 30);
+    cpu_title = lv_label_create(scr);
+    lv_label_set_text(cpu_title, "Laptop CPU Usage");
+    lv_obj_set_style_text_color(cpu_title, lv_color_hex(0xe0e0e0), 0);
+    lv_obj_align(cpu_title, LV_ALIGN_TOP_MID, 0, 30);
 
     cpu_arc = lv_arc_create(scr);
     lv_obj_set_size(cpu_arc, 300, 300);
@@ -47,4 +48,14 @@ void cpu_ui_update(float cpu_pct) {
     uint8_t g = (uint8_t)((100.0f - cpu_pct) * 1.5f);
     lv_obj_set_style_arc_color(cpu_arc, lv_color_make(r, g, 30), LV_PART_INDICATOR);
     lv_obj_set_style_text_color(cpu_pct_label, lv_color_make(r, g, 30), 0);
+}
+
+void cpu_ui_fullscreen(bool on) {
+    if (on)
+        lv_obj_add_flag(cpu_title, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_remove_flag(cpu_title, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(cpu_arc, on ? 430 : 300, on ? 430 : 300);
+    lv_obj_set_style_arc_width(cpu_arc, on ? 30 : 20, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(cpu_arc, on ? 30 : 20, LV_PART_INDICATOR);
 }
