@@ -67,7 +67,7 @@ static lv_obj_t* summary_label;
 static char title[48] = "Claude tokens today"; /* the reading's own top line */
 static char status[48];                        /* replaces it while something is wrong */
 static lv_timer_t* tap_timer;                  /* running while a tap's message is up */
-static lv_timer_t* light_timer;
+static lv_timer_t* frame_timer;
 static bool scanning;   /* a refresh is on its way */
 static bool dimmed;     /* the reading is old */
 static bool left_alone; /* the framework asked for the full screen */
@@ -194,15 +194,13 @@ static void show_header(window_t* win, uint32_t now_ms) {
         lv_obj_set_style_text_opa(win->header, opa, 0);
 }
 
-static void light_cb(lv_timer_t* timer) {
+static void frame_cb(lv_timer_t* timer) {
     uint32_t now_ms = lv_tick_get();
     light(&five_hours_win, now_ms);
     light(&week_win, now_ms);
     show_header(&five_hours_win, now_ms);
     show_header(&week_win, now_ms);
 }
-
-static void show(window_t* win);
 
 /* The cards' places: the usual ones, or filling the screen. */
 static void place_window(window_t* win, bool big, bool full) {
@@ -263,7 +261,8 @@ static void tap_timeout_cb(lv_timer_t* timer) {
 static void tapped_cb(lv_event_t* e) {
     char buf[48];
     uint32_t wait_s = 0;
-    switch (usage_refresh(&wait_s)) {
+    usage_refresh_t result = usage_refresh(&wait_s);
+    switch (result) {
         case USAGE_REFRESH_STARTED:
             snprintf(buf, sizeof(buf), "Refreshing...");
             break;
@@ -278,7 +277,7 @@ static void tapped_cb(lv_event_t* e) {
     bool was_scanning = scanning;
     end_tap_message();
     /* A second, too-early tap does not stop the scan the first one started */
-    scanning = was_scanning || strcmp(buf, "Refreshing...") == 0;
+    scanning = was_scanning || result == USAGE_REFRESH_STARTED;
     tap_timer = lv_timer_create(tap_timeout_cb, 6000, NULL);
     apply_layout();
 }
@@ -294,13 +293,13 @@ void usage_ui_create(lv_obj_t* scr) {
     make_window(scr, &five_hours_win, "5 hours", true);
     make_window(scr, &week_win, "7 days", false);
     lv_obj_update_layout(scr); /* the bars need their positions to redraw single blocks */
-    light_timer = lv_timer_create(light_cb, FRAME_MS, NULL);
+    frame_timer = lv_timer_create(frame_cb, FRAME_MS, NULL);
 }
 
 void usage_ui_suspend(void) {
-    if (!light_timer)
+    if (!frame_timer)
         return;
-    lv_timer_pause(light_timer);
+    lv_timer_pause(frame_timer);
     end_tap_message();
     /* Jump to where each card was heading: nothing should move off screen */
     window_t* wins[] = {&five_hours_win, &week_win};
@@ -316,8 +315,8 @@ void usage_ui_suspend(void) {
 }
 
 void usage_ui_resume(void) {
-    if (light_timer)
-        lv_timer_resume(light_timer);
+    if (frame_timer)
+        lv_timer_resume(frame_timer);
 }
 
 static void format_duration(char* out, size_t size, int minutes) {
@@ -338,7 +337,7 @@ static void set_outlook(window_t* win, int pct, int left_at_reading, int window_
     if (pct >= 100) {
         snprintf(buf, sizeof(buf), "Full");
         color = COL_AMBER;
-    } else if (age_min >= 4 || projected < 0) {
+    } else if (age_min >= USAGE_STALE_MIN || projected < 0) {
         /* too old, or too early, to say */
     } else if (projected > 100) {
         int to_full = usage_minutes_to_full(pct, left_at_reading, window_min) - age_min;
@@ -382,7 +381,8 @@ static void set_window(window_t* win, const char* tokens, const char* pct_text,
     snprintf(win->detail, sizeof(win->detail), "%s", buf);
     set_outlook(win, pct, left_at_reading, window_min, age_min);
 
-    int projected = age_min >= 4 ? -1 : usage_projected_pct(pct, left_at_reading, window_min);
+    int projected =
+        age_min >= USAGE_STALE_MIN ? -1 : usage_projected_pct(pct, left_at_reading, window_min);
     shown_t to = {
         .value = pct * 1000,
         .projected = projected < 0 ? 0 : (projected > 100 ? 100 : projected) * 1000,

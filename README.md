@@ -127,7 +127,7 @@ firmware/                    ESP-IDF project
 │   └── lvgl_port.c          LVGL display, input and tick
 └── main/
     ├── main.c               startup
-    ├── app.c, app.h         app registry and dispatch
+    ├── app.c, app.h         app registry, dispatch and the full-screen idle rule
     ├── serial_link.c        framing for the serial protocol
     ├── settings.c           Wi-Fi and Claude token, kept in flash
     ├── radio.c              Wi-Fi and Bluetooth LE
@@ -151,7 +151,8 @@ host/                        Python package `dot_host`
    starting point). Its `name` is the host's name for it. Add its sources to `main/CMakeLists.txt`,
    an option to `main/Kconfig.projbuild` and an `app_register()` to `main/main.c`. Build the UI on
    the screen passed to `create_ui()`, and if the app animates by itself, stop that in `suspend()`
-   and restart it in `resume()`.
+   and restart it in `resume()`. An app may also
+   grow into the full screen in `fullscreen()`.
 2. **Host:** add `dot_host/apps/<name>.py` with an `App` subclass and list it in
    `dot_host/apps/__init__.py` ([details](host/README.md#writing-an-app)).
 3. **Docs:** add a `README.md` next to the firmware app, following the existing ones: what it shows,

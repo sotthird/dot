@@ -5,11 +5,12 @@
 
 #include "esp_timer.h"
 #include "usage_limiter.h"
+#include "usage_math.h"
 #include "usage_ui.h"
 
 #define FIELD_MAX 12
 #define HOST_QUIET_US (120LL * 1000000) /* standalone fetching resumes after this long */
-#define STALE_US (240LL * 1000000)      /* several updates missed */
+#define STALE_US (USAGE_STALE_MIN * 60LL * 1000000)
 
 static volatile int64_t last_host_us = -HOST_QUIET_US;
 

@@ -21,6 +21,7 @@ static inline int usage_minutes_left(int reset_min, int age_min) {
     return reset_min > age_min ? reset_min - age_min : 0;
 }
 
+#define USAGE_STALE_MIN 4          /* a reading this old has missed several updates */
 #define USAGE_PROJECT_AFTER_PCT 10 /* earlier than this, a few requests swing it wildly */
 
 /* Where the window ends up, in percent, at the average pace since it started; -1 if it is too
@@ -45,13 +46,4 @@ static inline int usage_minutes_to_full(int pct, int left_min, int window_min) {
 static inline int32_t usage_drum_milli(int32_t milli, int32_t place) {
     int32_t turn = milli % (place * 1000) - (place - 1) * 1000;
     return milli / (place * 1000) * 1000 + (turn > 0 ? turn : 0);
-}
-
-/* How much of a window has passed, in percent, given the minutes left in it; -1 if unknown. */
-static inline int usage_elapsed_pct(int left_min, int window_min) {
-    if (left_min < 0 || window_min <= 0)
-        return -1;
-    if (left_min > window_min)
-        return 0;
-    return (window_min - left_min) * 100 / window_min;
 }
