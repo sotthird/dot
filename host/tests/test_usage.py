@@ -164,3 +164,22 @@ def test_the_plan_utilization_is_requested_once_a_minute(tmp_path, monkeypatch):
     app.on_activate()  # a rescan, but not a new request
     app.poll()
     assert len(calls) == 1
+
+
+def test_tap_refreshes_at_once(tmp_path, monkeypatch):
+    app = make_app(tmp_path, [line("a", datetime.now(UTC), input_tokens=5)])
+    asked = []
+    monkeypatch.setattr("dot_host.apps.usage.read_token", lambda _: "token")
+    monkeypatch.setattr(
+        "dot_host.apps.usage.fetch_limits",
+        lambda token: asked.append(token) or {"5h": (1, 2), "7d": (3, 4)},
+    )
+
+    assert len(app.poll()) == 1
+    assert app.poll() == []  # nothing due yet
+    app.on_command("something_else")
+    assert app.poll() == []
+    app.on_command("usage_refresh")
+    assert len(app.poll()) == 1
+    assert len(asked) == 2
+    assert app.poll() == []  # one tap, one refresh

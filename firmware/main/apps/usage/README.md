@@ -5,6 +5,16 @@ message count, then a card each for the last 5 hours and the last 7 days. A card
 plan utilization as a percentage, a rounded bar that turns amber from 50% and red from 80%, and
 when the window resets ("Resets in 4h 55m").
 
+**Pace.** The white tick on each bar is how far through the window you are. A bar filled past its
+tick is being used faster than the window refills.
+
+**Old readings.** The countdowns keep running between updates. After 4 minutes without a new
+reading the cards dim and the top line says how old they are, or why, in standalone mode.
+
+**Touch.** Tap the screen to refresh right away, from the host or, without one, from the device.
+Taps are limited: at most 3 a minute and never within 5 seconds of the last one. A tap over the
+limit shows "Easy: try again in Ns" and sends nothing.
+
 Off by default: turn it on under *Dot: Apps* in menuconfig.
 
 ## Host
@@ -62,9 +72,10 @@ answer keeps the current value.
   in the device's flash, so treat the device like a password.
 - Token counts and the message count need the transcripts, so they are not shown; the title reads
   "Claude plan usage".
-- Tap the screen to refresh right away. Taps are rate limited on the device: at most 3 a minute
-  and never within 5 seconds of the last request (the automatic one included). A tap over the limit
-  shows "Easy: try again in Ns" and sends nothing. Taps do nothing while a host is feeding the app.
+- The 5-second tap limit counts the automatic requests too.
+- The top line says "No Wi-Fi", "Run dot-host setup" (no token), "Token rejected" or, once the
+  reading is old, "Can't reach Claude". A failed request is retried after 10 s, doubling up to
+  5 minutes. A rejected token is not retried until it changes, or you tap.
 - If `dot-host usage` is also running, its fuller data is shown and the device stays quiet; it
   fetches again two minutes after the last host message.
 - The Wi-Fi name and password under *Dot: Radios* in menuconfig still work as defaults when
@@ -78,11 +89,12 @@ US:S|<today>|<5h>|<7d>|<messages today>|<5h %>|<7d %>|<5h reset min>|<7d reset m
 
 The token counts are already abbreviated by the host. The percentages are whole numbers and the
 reset times are minutes; `-1` means unknown. For example `US:S|894.2k|557.5k|2.6M|104|28|9|295|9000`.
-Standalone mode feeds the same line to itself with `--` for the token counts. The device also accepts the shorter older forms. It sends nothing back.
+Standalone mode feeds the same line to itself with `--` for the token counts. The device also accepts the shorter older forms. A tap while a host is feeding the app sends
+`CMD:usage_refresh`.
 
 ## Files
 
-- Firmware: [`usage.c`](usage.c) (parsing), [`usage_standalone.c`](usage_standalone.c) (on-device fetch), [`usage_ui.c`](usage_ui.c) (the screen)
+- Firmware: [`usage.c`](usage.c) (parsing), [`usage_standalone.c`](usage_standalone.c) (on-device fetch), [`usage_math.h`](usage_math.h) (back-off and pace), [`usage_ui.c`](usage_ui.c) (the screen)
 - Host: [`host/dot_host/apps/usage.py`](../../../../host/dot_host/apps/usage.py)
 
 `dot-host setup` uses a separate set of lines, handled by the firmware whichever app is on screen:

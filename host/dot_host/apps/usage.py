@@ -202,6 +202,7 @@ class UsageApp(App):
         self._limit_7d = 0
         self._limits: dict[str, tuple[int, int]] | None = None
         self._last_limits: float | None = None
+        self._refresh = False  # set from the serial thread, acted on by poll()
 
     def start(self) -> None:
         try:
@@ -222,6 +223,11 @@ class UsageApp(App):
 
     def on_activate(self) -> None:
         self._last_scan = None
+
+    def on_command(self, cmd: str) -> None:
+        if cmd == "usage_refresh":
+            print(">>> Command: usage_refresh")
+            self._refresh = True
 
     def _scan(self) -> dict[str, tuple[datetime, int]]:
         """Merge every recent transcript, re-reading only the files that changed."""
@@ -265,6 +271,9 @@ class UsageApp(App):
 
     def poll(self) -> list[str | bytes]:
         now = time.monotonic()
+        if self._refresh:  # a tap: ask again now, for the counts and the utilization
+            self._refresh = False
+            self._last_scan = self._last_limits = None
         if self._last_scan is not None and now - self._last_scan < SCAN_INTERVAL:
             return []
         self._last_scan = now

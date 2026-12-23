@@ -4,11 +4,12 @@
 #include <string.h>
 
 #include "esp_timer.h"
-#include "usage_standalone.h"
+#include "usage_limiter.h"
 #include "usage_ui.h"
 
 #define FIELD_MAX 12
 #define HOST_QUIET_US (120LL * 1000000) /* standalone fetching resumes after this long */
+#define STALE_US (240LL * 1000000)      /* several updates missed */
 
 static volatile int64_t last_host_us = -HOST_QUIET_US;
 
@@ -22,6 +23,7 @@ static struct {
     char reset_5h[FIELD_MAX];
     char reset_7d[FIELD_MAX];
     bool pending;
+    int64_t read_us; /* when this reading arrived; 0 before the first */
 } latest;
 
 /* Copy the next '|'-separated field of `*p` into `dst`, truncating, and advance `*p` past it.
@@ -65,6 +67,7 @@ static void ingest(const char* line) {
     memcpy(latest.reset_5h, reset_5h, FIELD_MAX);
     memcpy(latest.reset_7d, reset_7d, FIELD_MAX);
     latest.pending = true;
+    latest.read_us = esp_timer_get_time();
     app_unlock();
 }
 
@@ -82,6 +85,22 @@ static void create_ui(lv_obj_t* screen) {
     usage_standalone_start(ingest, host_active);
 }
 
+usage_refresh_t usage_refresh(uint32_t* wait_s) {
+    if (!host_active())
+        return usage_standalone_refresh(wait_s);
+
+    /* Each refresh costs the host a request, so host taps are limited like standalone ones. */
+    static limiter_t limiter;
+    int64_t wait_ms = 0;
+    if (!limiter_try(&limiter, esp_timer_get_time() / 1000, &wait_ms)) {
+        *wait_s = (uint32_t)((wait_ms + 999) / 1000);
+        return USAGE_REFRESH_LIMITED;
+    }
+    app_send_cmd("usage_refresh");
+    return USAGE_REFRESH_STARTED;
+}
+
+/* Redraws on a new reading, and as an old one ages or what is wrong changes. */
 static void update(void) {
     app_lock();
     bool pending = latest.pending;
@@ -89,9 +108,27 @@ static void update(void) {
     latest.pending = false;
     app_unlock();
 
-    if (pending)
+    int64_t age_us = copy.read_us ? esp_timer_get_time() - copy.read_us : 0;
+    int age_min = (int)(age_us / 60000000);
+    bool stale = age_us >= STALE_US;
+    usage_problem_t problem = host_active() ? USAGE_OK : usage_standalone_problem();
+    /* One failed request is not worth mentioning while the last reading is still recent */
+    if (problem == USAGE_UNREACHABLE && copy.read_us && !stale)
+        problem = USAGE_OK;
+
+    static int shown_age = -1;
+    static bool shown_stale;
+    static usage_problem_t shown_problem;
+    if (!pending && age_min == shown_age && stale == shown_stale && problem == shown_problem)
+        return;
+    shown_age = age_min;
+    shown_stale = stale;
+    shown_problem = problem;
+
+    if (copy.read_us)
         usage_ui_update(copy.today, copy.five_hours, copy.week, copy.messages, copy.pct_5h,
-                        copy.pct_7d, copy.reset_5h, copy.reset_7d);
+                        copy.pct_7d, copy.reset_5h, copy.reset_7d, age_min);
+    usage_ui_set_status(problem, stale, age_min, pending);
 }
 
 const app_t usage_app = {

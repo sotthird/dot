@@ -1,11 +1,20 @@
 #pragma once
 
-#include "lvgl.h"
+#include <stdbool.h>
 
-/* Claude Code token usage: today in large type, the last 5 hours and 7 days beneath, each as a
- * percentage of the host's budget with the token count below. A percentage of "-1" means no
- * budget is set, and the token count is shown alone. */
+#include "lvgl.h"
+#include "usage_standalone.h"
+
+/* Claude Code token usage: a line for today, then a card each for the last 5 hours and 7 days,
+ * with the percentage used, a bar marked with how far through the window it is, and when it
+ * resets. A percentage of "-1" is unknown, and the token count is shown alone. */
 void usage_ui_create(lv_obj_t* screen);
+
+/* Show a reading that is `age_min` minutes old; the reset countdowns allow for the age. */
 void usage_ui_update(const char* today, const char* five_hours, const char* week,
                      const char* messages, const char* pct_5h, const char* pct_7d,
-                     const char* reset_5h, const char* reset_7d);
+                     const char* reset_5h, const char* reset_7d, int age_min);
+
+/* The top line and the cards' dimming: what is wrong, if anything, and whether the reading is
+ * old. A new reading also clears the message a tap left. */
+void usage_ui_set_status(usage_problem_t problem, bool stale, int age_min, bool new_reading);
