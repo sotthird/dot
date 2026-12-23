@@ -38,7 +38,7 @@ endmenu
 menu "Dot: Radios"
     depends on DOT_BOARD_AMOLED_2_16
 
-    comment "Wi-Fi and Bluetooth LE only connect and show their status for now."
+    comment "Wi-Fi serves standalone Claude usage. Bluetooth only shows its status for now."
 
     config DOT_WIFI
         bool "Wi-Fi"

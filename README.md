@@ -42,9 +42,10 @@ The AMOLED board shows a row at the bottom of every screen: USB cable, Wi-Fi, Bl
 battery level (with a bolt and green text while charging). An icon is green when connected, amber
 while connecting or advertising, and grey when off.
 
-Wi-Fi and Bluetooth LE only connect and show their state for now; the host link is still the USB
-cable. Set the network under *Dot: Radios* in menuconfig (leave the name empty to keep Wi-Fi off).
-With PlatformIO, put `CONFIG_DOT_WIFI_SSID="..."` and `CONFIG_DOT_WIFI_PASSWORD="..."` in
+The host link is still the USB cable. Wi-Fi is used by the `usage` app's
+[standalone mode](firmware/main/apps/usage/README.md#standalone-no-host); Bluetooth LE only connects
+and shows its state for now. Give the device its network over USB with `dot-host setup`, or set a
+default under *Dot: Radios* in menuconfig (Wi-Fi stays off while no name is set). With PlatformIO, put `CONFIG_DOT_WIFI_SSID="..."` and `CONFIG_DOT_WIFI_PASSWORD="..."` in
 `firmware/boards/amoled_2_16.defaults`, and do not commit them. Bluetooth advertises as `dot`.
 
 ## Quick start
@@ -122,11 +123,17 @@ firmware/                    ESP-IDF project
     ├── main.c               startup
     ├── app.c, app.h         app registry and dispatch
     ├── serial_link.c        framing for the serial protocol
+    ├── settings.c           Wi-Fi and Claude token, kept in flash
+    ├── radio.c              Wi-Fi and Bluetooth LE
+    ├── status_ui.c          the status row
+    ├── brightness.c         brightness steps on the PWR button
     └── apps/<name>/         <name>.c (data), <name>_ui.c (LVGL screen), README.md
 
 host/                        Python package `dot_host`
 ├── dot_host/cli.py          dot-host entry point and poll loop
+├── dot_host/runner.py       polls whichever app is on screen
 ├── dot_host/serial_link.py  serial port and command listener
+├── dot_host/setup.py        `dot-host setup`
 ├── dot_host/apps/           one module per app, with its data source
 ├── scripts/                 development helpers
 └── tests/
