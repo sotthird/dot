@@ -6,6 +6,12 @@ serial by a Python program on your computer.
 Each screen is an **app** with a half on each side of the cable, so adding one never touches the
 framework.
 
+| Usage meter | Left alone |
+| --- | --- |
+| <img src="docs/images/usage-amoled.png" width="320" alt="The usage meter with its top line, two cards and the status row"> | <img src="docs/images/usage-amoled-full.png" width="320" alt="The same two cards filling the screen"> |
+
+*The AMOLED screen, rendered from the firmware's UI code with sample numbers.*
+
 ## Hardware
 
 Drawn with [LVGL 9](https://lvgl.io/). Choose the board in `idf.py menuconfig` → *Dot: Board*:
@@ -29,12 +35,14 @@ and its touch actions.
 Apps: `spotify` (now playing) and `equity` (EquityWatch portfolio return), both on by default, and
 `ci` (GitHub Actions status), `cpu` (host CPU gauge) and `usage` (Claude Code token usage), which are
 off by default: turn them on under *Dot: Apps* in menuconfig.
+The AMOLED board's defaults (`firmware/boards/amoled_2_16.defaults`) build the `usage` meter alone.
 
 ### Full screen
 
 After 20 seconds without a touch, the status row and page dots leave and the app on screen grows
 into the space. A touch or swipe, turning the board, or a change in Wi-Fi, Bluetooth, USB or power
-brings them back. The usage cards keep their usual layout while the top line reports a problem.
+brings them back. On the AMOLED the usage cards fill the screen, their outer corners following its
+rounded edge; they keep their usual layout while the top line reports a problem.
 
 ### Brightness (AMOLED)
 
