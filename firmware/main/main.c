@@ -35,6 +35,7 @@ void app_main(void) {
     board_init();
 
     app_init();
+    settings_init(); /* before the apps, which may read what they stored */
 
     /* Swipe order. The first enabled app is shown at startup. */
 #if CONFIG_DOT_APP_CI
@@ -54,7 +55,6 @@ void app_main(void) {
 #endif
     app_create_uis();
 #if CONFIG_DOT_BOARD_AMOLED_2_16
-    settings_init();
     status_ui_start();
     brightness_start();
     radio_start();

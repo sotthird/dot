@@ -17,6 +17,7 @@ idf_component_register(
         "apps/spotify/spotify_ui.c"
         "apps/usage/usage.c"
         "apps/usage/usage_bar.c"
+        "apps/usage/usage_buddy.c"
         "apps/usage/usage_digits.c"
         "apps/usage/fonts/usage_font_34.c"
         "apps/usage/fonts/usage_font_92.c"

@@ -16,6 +16,7 @@ from dot_host.apps.usage import (
     read_token,
     summary_message,
     totals,
+    week_number,
 )
 
 NOW = datetime(2026, 10, 10, 12, 0, tzinfo=UTC)
@@ -47,6 +48,17 @@ def test_summary_message():
     assert summary_message(1500, 20, 3_000_000, 4) == "US:S|1.5k|20|3.0M|4|-1|-1|-1|-1\n"
     message = summary_message(1500, 500, 3_000_000, 4, "25", "150")
     assert message == "US:S|1.5k|500|3.0M|4|25|150|-1|-1\n"
+
+
+def test_summary_message_ends_with_the_week_when_known():
+    message = summary_message(0, 0, 0, 0, "1", "2", 3, 4, week=2900)
+    assert message == "US:S|0|0|0|0|1|2|3|4|2900\n"
+
+
+def test_week_number_changes_with_the_reset_and_not_within_the_week():
+    reset = 1_798_570_800  # on the hour, as windows tend to be
+    assert week_number(reset - 60) == week_number(reset) == week_number(reset + 60)
+    assert week_number(reset + 7 * 24 * 3600) == week_number(reset) + 1
 
 
 def test_percent_field():
@@ -139,8 +151,9 @@ def test_poll_uses_the_plan_utilization_when_available(tmp_path, monkeypatch):
         "dot_host.apps.usage.fetch_limits",
         lambda token: seen.append(token) or {"5h": (28, 295), "7d": (9, 9000)},
     )
+    monkeypatch.setattr("dot_host.apps.usage.week_number", lambda reset: 2900)
     (message,) = app.poll()
-    assert message.endswith("|28|9|295|9000\n")
+    assert message.endswith("|28|9|295|9000|2900\n")
     assert seen == ["t0k"]
 
 

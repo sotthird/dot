@@ -141,9 +141,10 @@ static fetch_t fetch(const char* token) {
     }
 
     char line[64];
-    snprintf(line, sizeof(line), "US:S|--|--|--|--|%ld|%ld|%ld|%ld", lround(limits.util_5h * 100),
-             lround(limits.util_7d * 100), minutes_until(limits.reset_5h, limits.now),
-             minutes_until(limits.reset_7d, limits.now));
+    snprintf(line, sizeof(line), "US:S|--|--|--|--|%ld|%ld|%ld|%ld|%ld",
+             lround(limits.util_5h * 100), lround(limits.util_7d * 100),
+             minutes_until(limits.reset_5h, limits.now), minutes_until(limits.reset_7d, limits.now),
+             usage_week_number(limits.reset_7d));
     publish(line);
     return FETCH_OK;
 }

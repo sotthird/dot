@@ -6,9 +6,9 @@ serial by a Python program on your computer.
 Each screen is an **app** with a half on each side of the cable, so adding one never touches the
 framework.
 
-| Usage meter | Left alone |
-| --- | --- |
-| <img src="docs/images/usage-amoled.png" width="320" alt="The usage meter with its top line, two cards and the status row"> | <img src="docs/images/usage-amoled-full.png" width="320" alt="The same two cards filling the screen"> |
+| Home | After a tap | Now and then |
+| --- | --- | --- |
+| <img src="docs/images/usage-amoled-home.png" width="260" alt="Tuft, a yellow block with a sprout, above a slim usage bar"> | <img src="docs/images/usage-amoled.png" width="260" alt="The usage meter with its top line, two cards and the status row, and Tuft on the bar"> | <img src="docs/images/usage-amoled-full.png" width="260" alt="The same two cards filling the screen"> |
 
 *The AMOLED screen, rendered from the firmware's UI code with sample numbers.*
 
@@ -42,7 +42,7 @@ The AMOLED board's defaults (`firmware/boards/amoled_2_16.defaults`) build the `
 After 20 seconds without a touch, the status row and page dots leave and the app on screen grows
 into the space. A touch or swipe, turning the board, or a change in Wi-Fi, Bluetooth, USB or power
 brings them back. On the AMOLED the usage cards fill the screen, their outer corners following its
-rounded edge; they keep their usual layout while the top line reports a problem.
+rounded edge, and after a minute the `usage` app goes back to its home view.
 
 ### Brightness (AMOLED)
 
@@ -160,7 +160,7 @@ host/                        Python package `dot_host`
    an option to `main/Kconfig.projbuild` and an `app_register()` to `main/main.c`. Build the UI on
    the screen passed to `create_ui()`, and if the app animates by itself, stop that in `suspend()`
    and restart it in `resume()`. An app may also
-   grow into the full screen in `fullscreen()`.
+   grow into the full screen in `fullscreen()`, and change its whole screen at once with `app_fade()`.
 2. **Host:** add `dot_host/apps/<name>.py` with an `App` subclass and list it in
    `dot_host/apps/__init__.py` ([details](host/README.md#writing-an-app)).
 3. **Docs:** add a `README.md` next to the firmware app, following the existing ones: what it shows,

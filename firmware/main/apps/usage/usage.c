@@ -1,15 +1,18 @@
 #include "usage.h"
 
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_timer.h"
+#include "nvs.h"
 #include "usage_limiter.h"
 #include "usage_math.h"
 #include "usage_ui.h"
 
 #define FIELD_MAX 12
 #define HOST_QUIET_US (120LL * 1000000) /* standalone fetching resumes after this long */
+#define NVS_NAMESPACE "dot"
 #define STALE_US (USAGE_STALE_MIN * 60LL * 1000000)
 
 static volatile int64_t last_host_us = -HOST_QUIET_US;
@@ -23,6 +26,7 @@ static struct {
     char pct_7d[FIELD_MAX];
     char reset_5h[FIELD_MAX];
     char reset_7d[FIELD_MAX];
+    char week_number[FIELD_MAX];
     bool pending;
     int64_t read_us; /* when this reading arrived; 0 before the first */
 } latest;
@@ -42,8 +46,8 @@ static bool next_field(const char** p, char* dst) {
     return true;
 }
 
-/* US:S|<today>|<5h>|<7d>|<messages today>|<5h %>|<7d %>|<5h reset min>|<7d reset min>
- * A percentage or reset time of -1 (or a missing field) means the host does not know it. */
+/* US:S|<today>|<5h>|<7d>|<messages today>|<5h %>|<7d %>|<5h reset min>|<7d reset min>|<week>
+ * -1 (or a missing field) from the percentages on means the host does not know it. */
 static void ingest(const char* line) {
     if (strncmp(line, "US:S|", 5) != 0)
         return;
@@ -51,12 +55,14 @@ static void ingest(const char* line) {
     char today[FIELD_MAX], five_hours[FIELD_MAX], week[FIELD_MAX], messages[FIELD_MAX];
     char pct_5h[FIELD_MAX] = "-1", pct_7d[FIELD_MAX] = "-1";
     char reset_5h[FIELD_MAX] = "-1", reset_7d[FIELD_MAX] = "-1";
+    char week_number[FIELD_MAX] = "-1";
     const char* p = line + 5;
     if (!next_field(&p, today) || !next_field(&p, five_hours) || !next_field(&p, week) ||
         !next_field(&p, messages))
         return;
-    if (next_field(&p, pct_5h) && next_field(&p, pct_7d) && next_field(&p, reset_5h))
-        next_field(&p, reset_7d);
+    if (next_field(&p, pct_5h) && next_field(&p, pct_7d) && next_field(&p, reset_5h) &&
+        next_field(&p, reset_7d))
+        next_field(&p, week_number);
 
     app_lock();
     memcpy(latest.today, today, FIELD_MAX);
@@ -67,6 +73,7 @@ static void ingest(const char* line) {
     memcpy(latest.pct_7d, pct_7d, FIELD_MAX);
     memcpy(latest.reset_5h, reset_5h, FIELD_MAX);
     memcpy(latest.reset_7d, reset_7d, FIELD_MAX);
+    memcpy(latest.week_number, week_number, FIELD_MAX);
     latest.pending = true;
     latest.read_us = esp_timer_get_time();
     app_unlock();
@@ -81,7 +88,46 @@ static bool host_active(void) {
     return esp_timer_get_time() - last_host_us < HOST_QUIET_US;
 }
 
+/* Whose turn it is to live on the screen, and the week that was last seen; kept in flash, so the
+ * same critter is back after a restart. */
+static struct {
+    int32_t week;
+    int32_t number;
+} turn;
+
+static void load_turn(void) {
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK)
+        return;
+    nvs_get_i32(nvs, "buddy_week", &turn.week);
+    nvs_get_i32(nvs, "buddy_turn", &turn.number);
+    nvs_close(nvs);
+}
+
+static void save_turn(void) {
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK)
+        return;
+    nvs_set_i32(nvs, "buddy_week", turn.week);
+    nvs_set_i32(nvs, "buddy_turn", turn.number);
+    nvs_commit(nvs);
+    nvs_close(nvs);
+}
+
+/* A new week brings the next critter. The first week ever seen only sets the start. */
+static void note_week(int32_t week) {
+    if (week <= turn.week)
+        return;
+    if (turn.week > 0)
+        turn.number++;
+    turn.week = week;
+    save_turn();
+    usage_ui_set_critter(turn.number);
+}
+
 static void create_ui(lv_obj_t* screen) {
+    load_turn();
+    usage_ui_set_critter(turn.number);
     usage_ui_create(screen);
     usage_standalone_start(ingest, host_active);
 }
@@ -126,6 +172,8 @@ static void update(void) {
     shown_stale = stale;
     shown_problem = problem;
 
+    if (pending)
+        note_week(atoi(copy.week_number));
     if (copy.read_us)
         usage_ui_update(copy.today, copy.five_hours, copy.week, copy.messages, copy.pct_5h,
                         copy.pct_7d, copy.reset_5h, copy.reset_7d, age_min);

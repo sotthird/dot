@@ -72,15 +72,21 @@ static const uint8_t fade_in_pct[] = {0, 15, 40, 70, 100};
 
 static lv_timer_t* fade_timer;
 static unsigned fade_step;
+static void (*fade_swap)(void); /* what to do in the dark; NULL to load the active app's screen */
+static uint8_t fade_level;      /* the brightness to come back to */
 
 static void fade_cb(lv_timer_t* timer) {
     if (fade_step < FADE_OUT_STEPS) {
-        board_set_brightness(board_user_brightness() * fade_out_pct[fade_step] / 100);
+        board_set_brightness(fade_level * fade_out_pct[fade_step] / 100);
     } else {
         unsigned i = fade_step - FADE_OUT_STEPS;
-        if (i == 0)
-            lv_screen_load(screens[active]);
-        board_set_brightness(board_user_brightness() * fade_in_pct[i] / 100);
+        if (i == 0) {
+            if (fade_swap)
+                fade_swap();
+            else
+                lv_screen_load(screens[active]);
+        }
+        board_set_brightness(fade_level * fade_in_pct[i] / 100);
         if (i + 1 == FADE_IN_STEPS) {
             lv_timer_delete(timer);
             fade_timer = NULL;
@@ -88,6 +94,22 @@ static void fade_cb(lv_timer_t* timer) {
         }
     }
     fade_step++;
+}
+
+static void start_fade(void (*swap)(void), uint8_t level) {
+    fade_swap = swap;
+    fade_level = level;
+    fade_step = 0;
+    fade_timer = lv_timer_create(fade_cb, FADE_STEP_MS, NULL);
+}
+
+void app_fade(void (*swap)(void)) {
+    if (fade_timer) {
+        swap();
+        return;
+    }
+    /* Left alone long enough, the display is dimmed, and stays so */
+    start_fade(swap, app_is_idle() ? board_brightness() : board_user_brightness());
 }
 
 void app_wake(void) {
@@ -138,8 +160,7 @@ static void switch_app(int step) {
         apps[active]->resume();
 
     ESP_LOGI(TAG, "app %s", apps[active]->name);
-    fade_step = 0;
-    fade_timer = lv_timer_create(fade_cb, FADE_STEP_MS, NULL);
+    start_fade(NULL, board_user_brightness());
     announce_active();
 }
 

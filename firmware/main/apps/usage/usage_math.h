@@ -21,6 +21,13 @@ static inline int usage_minutes_left(int reset_min, int age_min) {
     return reset_min > age_min ? reset_min - age_min : 0;
 }
 
+/* A number that goes up each time the 7-day window starts over, from when it next resets in epoch
+ * seconds; -1 if that is not known. The host sends the same one (see week_number() in usage.py).
+ * The shift keeps the change of number away from the round times windows tend to reset at. */
+static inline long usage_week_number(long reset_7d) {
+    return reset_7d > 0 ? (reset_7d + 1000) / (7 * 24 * 3600L) : -1;
+}
+
 #define USAGE_STALE_MIN 4          /* a reading this old has missed several updates */
 #define USAGE_PROJECT_AFTER_PCT 10 /* earlier than this, a few requests swing it wildly */
 
