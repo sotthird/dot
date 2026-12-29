@@ -16,7 +16,6 @@
 #define COLOR_OK 0x2ECC71
 #define COLOR_NORMAL 0xB0B0B0
 #define COLOR_LOW 0xE74C3C
-#define COLOR_BG 0x121212 /* the apps' background, which the row fades into */
 
 static lv_obj_t* usb_icon;
 static lv_obj_t* wifi_icon;
@@ -36,7 +35,7 @@ static const char* battery_symbol(int percent) {
 }
 
 /* Each icon remembers the colour it should have, so the whole row can fade without losing it.
- * `fade` is 0 when shown and 255 when blended completely into the background. */
+ * `fade` is 0 when shown and 255 when fully transparent: an app may put anything behind the row. */
 #define ITEM_COUNT 4
 static struct {
     lv_obj_t* obj;
@@ -45,9 +44,8 @@ static struct {
 static int32_t fade;
 
 static void paint(unsigned i) {
-    lv_obj_set_style_text_color(
-        items[i].obj,
-        lv_color_mix(lv_color_hex(COLOR_BG), lv_color_hex(items[i].color), (uint8_t)fade), 0);
+    lv_obj_set_style_text_color(items[i].obj, lv_color_hex(items[i].color), 0);
+    lv_obj_set_style_text_opa(items[i].obj, (lv_opa_t)(255 - fade), 0);
 }
 
 static void set_color(lv_obj_t* obj, uint32_t color) {

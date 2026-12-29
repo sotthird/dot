@@ -13,7 +13,7 @@
 LV_FONT_DECLARE(usage_font_92);
 LV_FONT_DECLARE(usage_font_34);
 
-#define COL_BG 0x121212 /* the status row fades into this */
+#define COL_BG 0x121212
 #define COL_PANEL 0x1f1f1e
 #define COL_TEXT 0xfaf9f5
 #define COL_DIM 0xb0aea5
@@ -23,6 +23,7 @@ LV_FONT_DECLARE(usage_font_34);
 #define PANEL_X 40
 #define PANEL_W 400
 #define PANEL_PAD 18
+#define PANEL_RADIUS 16
 #define BIG_Y 64
 #define BIG_H 226
 #define SMALL_Y 302
@@ -30,9 +31,14 @@ LV_FONT_DECLARE(usage_font_34);
 #define FULL_X 16
 #define FULL_W 448
 #define FULL_BIG_Y 16
-#define FULL_BIG_H 308
-#define FULL_SMALL_Y 336
-#define FULL_SMALL_H 128
+#define FULL_BIG_H 284
+#define FULL_SMALL_Y 312
+#define FULL_SMALL_H 152
+/* The AMOLED's corners have a radius of about 92 px (measured off Waveshare's dimension drawing).
+ * The cards' outer corners follow it, FULL_X in; the content moves in to stay clear of them. */
+#define FULL_RADIUS (92 - FULL_X)
+#define FULL_PAD 28
+#define FULL_PRINT_X 40 /* the small print sits right in the corners */
 #define FIVE_HOURS_MIN (5 * 60)
 #define WEEK_MIN (7 * 24 * 60)
 
@@ -54,6 +60,7 @@ typedef struct {
 
 typedef struct {
     lv_obj_t* panel;
+    lv_obj_t* square; /* full screen: keeps the two corners facing the other card tight */
     usage_digits_t digits;
     usage_bar_t bar;
     const char* name;
@@ -92,9 +99,18 @@ static void make_window(lv_obj_t* scr, window_t* win, const char* name, bool big
     lv_obj_set_style_bg_color(panel, lv_color_hex(COL_PANEL), 0);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(panel, 0, 0);
-    lv_obj_set_style_radius(panel, 16, 0);
+    lv_obj_set_style_radius(panel, PANEL_RADIUS, 0);
     lv_obj_set_style_pad_all(panel, 0, 0);
     win->panel = panel;
+
+    /* Created first, so it lies behind the card's contents */
+    win->square = lv_obj_create(panel);
+    lv_obj_remove_style_all(win->square);
+    lv_obj_remove_flag(win->square, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(win->square, lv_color_hex(COL_PANEL), 0);
+    lv_obj_set_style_bg_opa(win->square, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(win->square, PANEL_RADIUS, 0);
+    lv_obj_add_flag(win->square, LV_OBJ_FLAG_HIDDEN);
 
     const int inner = PANEL_W - 2 * PANEL_PAD;
     usage_digits_create(&win->digits, panel, big ? &usage_font_92 : &usage_font_34, &usage_font_34,
@@ -207,11 +223,25 @@ static void place_window(window_t* win, bool big, bool full) {
     int x = full ? FULL_X : PANEL_X, w = full ? FULL_W : PANEL_W;
     int y = big ? (full ? FULL_BIG_Y : BIG_Y) : (full ? FULL_SMALL_Y : SMALL_Y);
     int h = big ? (full ? FULL_BIG_H : BIG_H) : (full ? FULL_SMALL_H : SMALL_H);
+    int pad = full ? FULL_PAD : PANEL_PAD;
     lv_obj_set_pos(win->panel, x, y);
     lv_obj_set_size(win->panel, w, h);
-    usage_digits_place(&win->digits, PANEL_PAD, big ? (full ? 110 : 76) : (full ? 32 : 26));
-    usage_bar_place(&win->bar, PANEL_PAD, big ? (full ? 176 : 126) : (full ? 60 : 48),
-                    w - 2 * PANEL_PAD, big ? (full ? 68 : 46) : (full ? 24 : 16));
+    lv_obj_set_style_radius(win->panel, full ? FULL_RADIUS : PANEL_RADIUS, 0);
+    if (full) {
+        /* The big card's lower corners and the small card's upper ones */
+        int square_h = h - FULL_RADIUS + PANEL_RADIUS;
+        lv_obj_set_pos(win->square, 0, big ? h - square_h : 0);
+        lv_obj_set_size(win->square, w, square_h);
+        lv_obj_remove_flag(win->square, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(win->square, LV_OBJ_FLAG_HIDDEN);
+    }
+    usage_digits_place(&win->digits, pad, big ? (full ? 100 : 76) : (full ? 44 : 26));
+    usage_bar_place(&win->bar, pad, big ? (full ? 160 : 126) : (full ? 76 : 48), w - 2 * pad,
+                    big ? (full ? 60 : 46) : (full ? 24 : 16));
+    int print_x = full ? FULL_PRINT_X : PANEL_PAD;
+    lv_obj_align(win->header, LV_ALIGN_TOP_RIGHT, -print_x, full ? 24 : (big ? 14 : 16));
+    lv_obj_align(win->outlook, LV_ALIGN_BOTTOM_RIGHT, -print_x, full ? -20 : (big ? -8 : -6));
 }
 
 /* The top line stays whenever it says something is wrong, or answers a tap. */
