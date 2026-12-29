@@ -55,7 +55,7 @@ LV_FONT_DECLARE(usage_font_34);
 
 /* What a card shows, in thousandths of a percent, so it can glide from one reading to the next. */
 typedef struct {
-    int32_t value, projected, elapsed; /* elapsed is -1 when unknown */
+    int32_t value, projected;
 } shown_t;
 
 typedef struct {
@@ -127,11 +127,11 @@ static void make_window(lv_obj_t* scr, window_t* win, const char* name, bool big
     lv_label_set_text(win->outlook, "");
     lv_obj_align(win->outlook, LV_ALIGN_BOTTOM_RIGHT, -PANEL_PAD, big ? -8 : -6);
 
-    win->now = win->to = (shown_t){0, 0, -1};
+    win->now = win->to = (shown_t){0, 0};
 }
 
 static void show(window_t* win) {
-    usage_bar_set(&win->bar, win->now.value, win->now.projected, win->now.elapsed);
+    usage_bar_set(&win->bar, win->now.value, win->now.projected);
     if (!win->digits.text[0])
         usage_digits_set_value(&win->digits, win->now.value);
 }
@@ -144,16 +144,11 @@ static void roll_cb(void* var, int32_t k) {
     window_t* win = var;
     win->now.value = between(win->from.value, win->to.value, k);
     win->now.projected = between(win->from.projected, win->to.projected, k);
-    /* The arrow glides too, unless it is only now appearing or going away */
-    win->now.elapsed = win->from.elapsed < 0 || win->to.elapsed < 0
-                           ? win->to.elapsed
-                           : between(win->from.elapsed, win->to.elapsed, k);
     show(win);
 }
 
 static void glide_to(window_t* win, shown_t to) {
-    if (to.value == win->to.value && to.projected == win->to.projected &&
-        to.elapsed == win->to.elapsed) {
+    if (to.value == win->to.value && to.projected == win->to.projected) {
         show(win);
         return;
     }
@@ -392,7 +387,7 @@ static void set_window(window_t* win, const char* tokens, const char* pct_text,
 
     if (pct < 0) {
         lv_anim_delete(win, roll_cb);
-        win->now = win->to = (shown_t){0, 0, -1};
+        win->now = win->to = (shown_t){0, 0};
         usage_digits_set_text(&win->digits, tokens);
         snprintf(win->detail, sizeof(win->detail), "No usage data");
         lv_label_set_text(win->outlook, "");
@@ -416,10 +411,6 @@ static void set_window(window_t* win, const char* tokens, const char* pct_text,
     shown_t to = {
         .value = pct * 1000,
         .projected = projected < 0 ? 0 : (projected > 100 ? 100 : projected) * 1000,
-        .elapsed = left < 0
-                       ? -1
-                       : (int32_t)((int64_t)(window_min - (left > window_min ? window_min : left)) *
-                                   100000 / window_min),
     };
     if (win->digits.text[0])
         usage_digits_set_value(&win->digits, win->now.value);

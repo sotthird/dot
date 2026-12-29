@@ -1,14 +1,10 @@
 #include "usage_bar.h"
 
 #define COL_TRACK 0x2a2a28
-#define COL_TEXT 0xfaf9f5
 #define COL_GREEN 0x788c5d
 #define COL_AMBER 0xd97757
 #define COL_RED 0xc0392b
 #define BLOCK_GAP 4
-#define ARROW_GAP 3
-#define ARROW_H 9
-#define ARROW_HALF_W 6
 #define FAINT_MIX 72 /* of 255: how much colour a projected block has */
 
 #define PER_BLOCK_MILLI (100000 / USAGE_BAR_BLOCKS)
@@ -81,30 +77,11 @@ static void draw_cb(lv_event_t* e) {
         rect.bg_color = bar->blocks[i];
         lv_draw_rect(layer, &rect, &area);
     }
-
-    if (bar->elapsed_milli < 0)
-        return;
-    int x = coords.x1 + (int)((int64_t)lv_area_get_width(&coords) * bar->elapsed_milli / 100000);
-    int y = coords.y1 + bar->height + ARROW_GAP;
-    lv_draw_triangle_dsc_t arrow;
-    lv_draw_triangle_dsc_init(&arrow);
-    arrow.color = lv_color_hex(COL_TEXT);
-    arrow.opa = opa;
-    arrow.p[0] = (lv_point_precise_t){x, y};
-    arrow.p[1] = (lv_point_precise_t){x - ARROW_HALF_W, y + ARROW_H};
-    arrow.p[2] = (lv_point_precise_t){x + ARROW_HALF_W, y + ARROW_H};
-    lv_draw_triangle(layer, &arrow);
-}
-
-/* The arrow overhangs the ends of the bar by half its width. */
-static void ext_draw_cb(lv_event_t* e) {
-    lv_event_set_ext_draw_size(e, ARROW_HALF_W);
 }
 
 void usage_bar_create(usage_bar_t* bar, lv_obj_t* parent, int x, int y, int width, int height) {
     bar->height = height;
     bar->value_milli = bar->projected_milli = 0;
-    bar->elapsed_milli = -1;
     bar->light_milli = USAGE_BAR_NO_LIGHT;
     bar->light_reach = 1;
     bar->light_lit_only = true;
@@ -114,26 +91,20 @@ void usage_bar_create(usage_bar_t* bar, lv_obj_t* parent, int x, int y, int widt
     lv_obj_remove_style_all(bar->obj);
     lv_obj_remove_flag(bar->obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_pos(bar->obj, x, y);
-    lv_obj_set_size(bar->obj, width, height + ARROW_GAP + ARROW_H + 1);
+    lv_obj_set_size(bar->obj, width, height);
     lv_obj_add_event_cb(bar->obj, draw_cb, LV_EVENT_DRAW_MAIN, bar);
-    lv_obj_add_event_cb(bar->obj, ext_draw_cb, LV_EVENT_REFR_EXT_DRAW_SIZE, NULL);
-    lv_obj_refresh_ext_draw_size(bar->obj);
 }
 
 void usage_bar_place(usage_bar_t* bar, int x, int y, int width, int height) {
     bar->height = height;
     lv_obj_set_pos(bar->obj, x, y);
-    lv_obj_set_size(bar->obj, width, height + ARROW_GAP + ARROW_H + 1);
+    lv_obj_set_size(bar->obj, width, height);
     lv_obj_invalidate(bar->obj);
 }
 
-void usage_bar_set(usage_bar_t* bar, int32_t value_milli, int32_t projected_milli,
-                   int32_t elapsed_milli) {
-    if (elapsed_milli != bar->elapsed_milli)
-        lv_obj_invalidate(bar->obj);
+void usage_bar_set(usage_bar_t* bar, int32_t value_milli, int32_t projected_milli) {
     bar->value_milli = value_milli;
     bar->projected_milli = projected_milli;
-    bar->elapsed_milli = elapsed_milli;
     refresh(bar);
 }
 

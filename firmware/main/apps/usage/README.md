@@ -6,7 +6,7 @@ Space Mono, a bar of 20 blocks running from green through amber (50%) to red (80
 resets ("Resets in 4h 55m") and where your pace leads. Every 40 seconds the card's name, "5 hours"
 or "7 days", takes the reset time's place for 4 seconds.
 
-**Pace.** The arrow under each bar is how far through the window you are. The bottom right says
+**Pace.** The bottom right of a card says
 where your average pace since the window started leads: "On pace for 74%", or "Full in 1h 1m" if
 you would run out before the reset. Faint blocks show where you would end up. It is left out for
 the first 10% of a window, and for old readings.
