@@ -122,20 +122,12 @@ static void update(void) {
         equity_ui_set_top(&t);
 }
 
-static void suspend(void) {
-    equity_ui_suspend();
-}
-
-static void resume(void) {
-    equity_ui_resume();
-}
-
 const app_t equity_app = {
     .name = "equity",
     .prefix = "EQ:",
     .create_ui = create_ui,
     .parse = parse,
     .update = update,
-    .suspend = suspend,
-    .resume = resume,
+    .suspend = equity_ui_suspend,
+    .resume = equity_ui_resume,
 };

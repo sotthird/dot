@@ -38,9 +38,13 @@ class CiStatus(NamedTuple):
 
 
 def ascii_only(s: str) -> str:
-    """Reduce to displayable ASCII (the device fonts are ASCII-only) and strip the delimiter."""
+    """Reduce to displayable ASCII (the device fonts are ASCII-only) and strip the delimiter.
+
+    Control characters go too: titles and branches are written by other people, and are printed
+    in the terminal, where an escape sequence would be obeyed.
+    """
     s = s.replace("|", " ").replace("\n", " ").replace("\r", " ")
-    return s.encode("ascii", "ignore").decode("ascii").strip()
+    return "".join(c for c in s if c.isascii() and c.isprintable()).strip()
 
 
 def format_delta(iso: str, running: bool) -> str:
@@ -206,9 +210,3 @@ class CiApp(App):
             # Force the next poll to fetch immediately and re-send even if unchanged.
             self._last_fetch = 0.0
             self._last_msg = None
-        elif cmd == "ci_open":
-            print(">>> Command: ci_open")
-            try:
-                subprocess.run(["gh", "run", "view", "--web"], cwd=self._repo_dir, timeout=10)
-            except (OSError, subprocess.SubprocessError) as e:
-                print(f"CI open failed: {e}")

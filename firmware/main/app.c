@@ -13,6 +13,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "serial_link.h"
+#include "status_ui.h"
 
 #define APP_MAX 8
 #define IMAGE_BUF_BYTES (180 * 180 * 2)
@@ -24,6 +25,9 @@
 #define DOT_MARGIN_LEFT 12
 #define SWIPE_MIN_PX 60
 #define SWIPE_POLL_MS 10
+#define IDLE_POLL_MS 100
+#define CHROME_OUT_MS 800 /* the status row leaves slowly and comes back quickly */
+#define CHROME_IN_MS 200
 
 static const char* TAG = "app";
 
@@ -34,6 +38,9 @@ static int app_count;
 static volatile int active;
 static SemaphoreHandle_t mutex;
 static uint8_t* image_buf;
+static lv_obj_t* dots[APP_MAX][APP_MAX]; /* per screen */
+static uint32_t woke_at;                 /* tick of the last app_wake() */
+static bool full;
 
 void app_init(void) {
     mutex = xSemaphoreCreateMutex();
@@ -65,15 +72,21 @@ static const uint8_t fade_in_pct[] = {0, 15, 40, 70, 100};
 
 static lv_timer_t* fade_timer;
 static unsigned fade_step;
+static void (*fade_swap)(void); /* what to do in the dark; NULL to load the active app's screen */
+static uint8_t fade_level;      /* the brightness to come back to */
 
 static void fade_cb(lv_timer_t* timer) {
     if (fade_step < FADE_OUT_STEPS) {
-        board_set_brightness(board_user_brightness() * fade_out_pct[fade_step] / 100);
+        board_set_brightness(fade_level * fade_out_pct[fade_step] / 100);
     } else {
         unsigned i = fade_step - FADE_OUT_STEPS;
-        if (i == 0)
-            lv_screen_load(screens[active]);
-        board_set_brightness(board_user_brightness() * fade_in_pct[i] / 100);
+        if (i == 0) {
+            if (fade_swap)
+                fade_swap();
+            else
+                lv_screen_load(screens[active]);
+        }
+        board_set_brightness(fade_level * fade_in_pct[i] / 100);
         if (i + 1 == FADE_IN_STEPS) {
             lv_timer_delete(timer);
             fade_timer = NULL;
@@ -83,6 +96,54 @@ static void fade_cb(lv_timer_t* timer) {
     fade_step++;
 }
 
+static void start_fade(void (*swap)(void), uint8_t level) {
+    fade_swap = swap;
+    fade_level = level;
+    fade_step = 0;
+    fade_timer = lv_timer_create(fade_cb, FADE_STEP_MS, NULL);
+}
+
+void app_fade(void (*swap)(void)) {
+    if (fade_timer) {
+        swap();
+        return;
+    }
+    /* Left alone long enough, the display is dimmed, and stays so */
+    start_fade(swap, app_is_idle() ? board_brightness() : board_user_brightness());
+}
+
+void app_wake(void) {
+    woke_at = lv_tick_get();
+}
+
+bool app_is_idle(void) {
+    /* Touch and rotation count as display activity; app_wake() covers the rest */
+    return lv_display_get_inactive_time(NULL) >= APP_IDLE_MS &&
+           lv_tick_elaps(woke_at) >= APP_IDLE_MS;
+}
+
+static void set_full(bool on) {
+    if (on == full)
+        return;
+    full = on;
+    status_ui_set_hidden(on, on ? CHROME_OUT_MS : CHROME_IN_MS, 0);
+    for (int s = 0; s < app_count; s++)
+        for (int i = 0; i < app_count; i++) {
+            if (!dots[s][i])
+                continue;
+            if (on)
+                lv_obj_add_flag(dots[s][i], LV_OBJ_FLAG_HIDDEN);
+            else
+                lv_obj_remove_flag(dots[s][i], LV_OBJ_FLAG_HIDDEN);
+        }
+    if (apps[active]->fullscreen)
+        apps[active]->fullscreen(on);
+}
+
+static void idle_cb(lv_timer_t* timer) {
+    set_full(app_is_idle());
+}
+
 /* Put the app `step` places along from the active one (wrapping) on screen and the old one on
  * standby. */
 static void switch_app(int step) {
@@ -90,6 +151,8 @@ static void switch_app(int step) {
     if (next == active || fade_timer)
         return;
 
+    app_wake();
+    set_full(false); /* while the old app is still the active one */
     if (apps[active]->suspend)
         apps[active]->suspend();
     active = next;
@@ -97,8 +160,7 @@ static void switch_app(int step) {
         apps[active]->resume();
 
     ESP_LOGI(TAG, "app %s", apps[active]->name);
-    fade_step = 0;
-    fade_timer = lv_timer_create(fade_cb, FADE_STEP_MS, NULL);
+    start_fade(NULL, board_user_brightness());
     announce_active();
 }
 
@@ -153,6 +215,7 @@ static void create_page_dots(lv_obj_t* screen, int index) {
         lv_obj_set_style_bg_color(dot, lv_color_hex(lit ? 0xFFFFFF : 0x606060), 0);
         lv_obj_align(dot, LV_ALIGN_LEFT_MID, DOT_MARGIN_LEFT,
                      (2 * i - (app_count - 1)) * DOT_SPACING / 2);
+        dots[index][i] = dot;
     }
 }
 
@@ -171,6 +234,8 @@ void app_create_uis(void) {
     if (app_count > 0)
         lv_screen_load(screens[0]);
     start_swipe_detection();
+    if (app_count > 0)
+        lv_timer_create(idle_cb, IDLE_POLL_MS, NULL);
 }
 
 void app_update_active(void) {

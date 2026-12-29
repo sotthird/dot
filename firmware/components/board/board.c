@@ -29,6 +29,10 @@ void board_set_brightness(uint8_t percent) {
     board_hw_set_brightness(percent);
 }
 
+uint8_t board_brightness(void) {
+    return s_shown == BRIGHTNESS_UNKNOWN ? s_user_brightness : s_shown;
+}
+
 /* Equal steps of perceived brightness are roughly equal steps of the square root. */
 static int32_t percent_to_perceptual(uint8_t percent) {
     return (int32_t)(sqrtf(percent / 100.0f) * FADE_RANGE + 0.5f);

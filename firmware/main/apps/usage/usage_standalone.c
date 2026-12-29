@@ -18,6 +18,7 @@
 #include "sdkconfig.h"
 #include "settings.h"
 #include "usage_limiter.h"
+#include "usage_math.h"
 
 #if CONFIG_DOT_USAGE_STANDALONE
 
@@ -27,7 +28,11 @@
     "{\"model\":\"claude-haiku-4-5-20251001\",\"max_tokens\":1," \
     "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"
 #define POLL_MS 60000
-#define RETRY_MS 10000
+#define RETRY_MS 10000      /* how often to look again while there is nothing to ask with */
+#define WIFI_GRACE_MS 20000 /* after boot, before a missing connection is worth mentioning */
+#define TOKEN_MAX 200
+
+typedef enum { FETCH_OK, FETCH_REJECTED, FETCH_FAILED } fetch_t;
 
 typedef struct {
     double util_5h, util_7d;
@@ -39,6 +44,7 @@ typedef struct {
 static usage_publish_fn publish;
 static usage_host_active_fn host_active;
 static TaskHandle_t task;
+static volatile usage_problem_t problem;
 static limiter_t limiter;
 static portMUX_TYPE limiter_lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -90,13 +96,8 @@ static long minutes_until(long reset, time_t now) {
 }
 
 /* One 1-token request; the reply's rate-limit headers carry the plan utilization. */
-static bool fetch(void) {
-    char token[200];
-    if (!settings_get(SETTING_CLAUDE_TOKEN, token, sizeof(token), NULL)) {
-        ESP_LOGW(TAG, "no Claude token on the device; run `dot-host setup`");
-        return false;
-    }
-    char bearer[sizeof(token) + 8];
+static fetch_t fetch(const char* token) {
+    char bearer[TOKEN_MAX + 8];
     snprintf(bearer, sizeof(bearer), "Bearer %s", token);
     limits_t limits = {0};
     esp_http_client_config_t cfg = {
@@ -106,10 +107,11 @@ static bool fetch(void) {
         .user_data = &limits,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 20000,
+        .disable_auto_redirect = true, /* the token goes to this host and no other */
     };
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     if (!client)
-        return false;
+        return FETCH_FAILED;
     esp_http_client_set_header(client, "Authorization", bearer);
     esp_http_client_set_header(client, "anthropic-version", "2023-06-01");
     esp_http_client_set_header(client, "anthropic-beta", "oauth-2025-04-20");
@@ -121,54 +123,94 @@ static bool fetch(void) {
     int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
 
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "request failed: %s", esp_err_to_name(err));
-        return false;
-    }
+    /* Checked first: the client can report an error of its own along with a 401 */
     if (status == 401 || status == 403) {
         ESP_LOGW(TAG,
                  "HTTP %d: the token is invalid or expired; make a new one with "
                  "`claude setup-token`",
                  status);
-        return false;
+        return FETCH_REJECTED;
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "request failed: %s", esp_err_to_name(err));
+        return FETCH_FAILED;
     }
     if (!limits.has_5h || !limits.has_7d) {
         ESP_LOGW(TAG, "HTTP %d without 5h/7d rate-limit headers", status);
-        return false;
+        return FETCH_FAILED;
     }
 
     char line[64];
-    snprintf(line, sizeof(line), "US:S|--|--|--|--|%ld|%ld|%ld|%ld", lround(limits.util_5h * 100),
-             lround(limits.util_7d * 100), minutes_until(limits.reset_5h, limits.now),
-             minutes_until(limits.reset_7d, limits.now));
+    snprintf(line, sizeof(line), "US:S|--|--|--|--|%ld|%ld|%ld|%ld|%ld",
+             lround(limits.util_5h * 100), lround(limits.util_7d * 100),
+             minutes_until(limits.reset_5h, limits.now), minutes_until(limits.reset_7d, limits.now),
+             usage_week_number(limits.reset_7d));
     publish(line);
-    return true;
+    return FETCH_OK;
 }
 
 static void usage_task(void* arg) {
+    static char token[TOKEN_MAX], rejected[TOKEN_MAX];
     uint32_t wait_ms = RETRY_MS;
+    unsigned failures = 0;
     for (;;) {
         /* Sleep until the next automatic refresh, or until a tap wakes us early. */
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+        bool tapped = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms)) > 0;
+        wait_ms = RETRY_MS;
 
         if (radio_wifi_state() != RADIO_CONNECTED) {
-            wait_ms = RETRY_MS;
+            failures = 0;
             continue;
         }
         /* While a host is feeding the app it has the token counts too: stay quiet. */
-        bool ok = true;
-        if (!host_active()) {
-            portENTER_CRITICAL(&limiter_lock);
-            limiter_note_request(&limiter, now_ms());
-            portEXIT_CRITICAL(&limiter_lock);
-            ok = fetch();
+        if (host_active()) {
+            failures = 0;
+            wait_ms = POLL_MS;
+            continue;
         }
-        wait_ms = ok ? POLL_MS : RETRY_MS;
+        if (!settings_get(SETTING_CLAUDE_TOKEN, token, sizeof(token), NULL)) {
+            if (problem != USAGE_NO_TOKEN)
+                ESP_LOGW(TAG, "no Claude token on the device; run `dot-host setup`");
+            problem = USAGE_NO_TOKEN;
+            continue;
+        }
+        /* Asking again with a rejected token is pointless, unless the user taps to insist. */
+        if (!tapped && strcmp(token, rejected) == 0)
+            continue;
+
+        portENTER_CRITICAL(&limiter_lock);
+        limiter_note_request(&limiter, now_ms());
+        portEXIT_CRITICAL(&limiter_lock);
+
+        switch (fetch(token)) {
+            case FETCH_OK:
+                problem = USAGE_OK;
+                rejected[0] = '\0';
+                failures = 0;
+                wait_ms = POLL_MS;
+                break;
+            case FETCH_REJECTED:
+                problem = USAGE_TOKEN_REJECTED;
+                strlcpy(rejected, token, sizeof(rejected));
+                break;
+            case FETCH_FAILED:
+                problem = USAGE_UNREACHABLE;
+                wait_ms = usage_backoff_ms(++failures);
+                break;
+        }
     }
 }
 
+usage_problem_t usage_standalone_problem(void) {
+    if (!task)
+        return USAGE_OK;
+    if (radio_wifi_state() != RADIO_CONNECTED)
+        return now_ms() < WIFI_GRACE_MS ? USAGE_OK : USAGE_NO_WIFI;
+    return problem;
+}
+
 usage_refresh_t usage_standalone_refresh(uint32_t* wait_s) {
-    if (!task || radio_wifi_state() != RADIO_CONNECTED || host_active())
+    if (!task || radio_wifi_state() != RADIO_CONNECTED)
         return USAGE_REFRESH_UNAVAILABLE;
 
     int64_t wait = 0;
@@ -190,6 +232,10 @@ void usage_standalone_start(usage_publish_fn publish_fn, usage_host_active_fn ho
 }
 
 #else
+
+usage_problem_t usage_standalone_problem(void) {
+    return USAGE_OK;
+}
 
 void usage_standalone_start(usage_publish_fn publish_fn, usage_host_active_fn host_active_fn) {
     (void)publish_fn;

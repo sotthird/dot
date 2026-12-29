@@ -34,7 +34,7 @@ IMG:<w>x<h>:<bytes>:<rrggbb>      followed by <bytes> of raw little-endian RGB56
 
 The `IMG:` frame carries the album art, 180×180, and the accent color for the buttons and progress.
 It is only sent when the album changes. Text is ASCII only: typographic quotes and dashes are mapped
-to plain ones, and `|` is dropped.
+to plain ones, and `|` is replaced with a space.
 
 The device sends `CMD:play_pause`, `CMD:next` and `CMD:prev`, which the host turns into Spotify API
 calls.

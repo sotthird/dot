@@ -10,6 +10,7 @@ import time
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 from dotenv import load_dotenv
@@ -118,6 +119,11 @@ class EquityApp(App):
         self._url = os.getenv("EQUITYWATCH_URL", "http://localhost").rstrip("/")
         self._username = os.getenv("EQUITYWATCH_USER", "")
         self._password = os.getenv("EQUITYWATCH_PASSWORD", "")
+        url = urlsplit(self._url)
+        if url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+            print(
+                "EquityWatch: the password goes unencrypted over http://; use https:// if you can"
+            )
         if not (self._username and self._password):
             print("EquityWatch: set EQUITYWATCH_USER and EQUITYWATCH_PASSWORD in host/.env")
 

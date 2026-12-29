@@ -6,6 +6,12 @@ serial by a Python program on your computer.
 Each screen is an **app** with a half on each side of the cable, so adding one never touches the
 framework.
 
+| Home | After a tap | Now and then |
+| --- | --- | --- |
+| <img src="docs/images/usage-amoled-home.png" width="260" alt="Tuft, a yellow block with a sprout, above a slim usage bar"> | <img src="docs/images/usage-amoled.png" width="260" alt="The usage meter with its top line, two cards and the status row, and Tuft on the bar"> | <img src="docs/images/usage-amoled-full.png" width="260" alt="The same two cards filling the screen"> |
+
+*The AMOLED screen, rendered from the firmware's UI code with sample numbers.*
+
 ## Hardware
 
 Drawn with [LVGL 9](https://lvgl.io/). Choose the board in `idf.py menuconfig` → *Dot: Board*:
@@ -29,6 +35,14 @@ and its touch actions.
 Apps: `spotify` (now playing) and `equity` (EquityWatch portfolio return), both on by default, and
 `ci` (GitHub Actions status), `cpu` (host CPU gauge) and `usage` (Claude Code token usage), which are
 off by default: turn them on under *Dot: Apps* in menuconfig.
+The AMOLED board's defaults (`firmware/boards/amoled_2_16.defaults`) build the `usage` meter alone.
+
+### Full screen
+
+After 20 seconds without a touch, the status row and page dots leave and the app on screen grows
+into the space. A touch or swipe, turning the board, or a change in Wi-Fi, Bluetooth, USB or power
+brings them back. On the AMOLED the usage cards fill the screen, their outer corners following its
+rounded edge, and after a minute the `usage` app goes back to its home view.
 
 ### Brightness (AMOLED)
 
@@ -42,10 +56,11 @@ The AMOLED board shows a row at the bottom of every screen: USB cable, Wi-Fi, Bl
 battery level (with a bolt and green text while charging). An icon is green when connected, amber
 while connecting or advertising, and grey when off.
 
-Wi-Fi and Bluetooth LE only connect and show their state for now; the host link is still the USB
-cable. Set the network under *Dot: Radios* in menuconfig (leave the name empty to keep Wi-Fi off).
-With PlatformIO, put `CONFIG_DOT_WIFI_SSID="..."` and `CONFIG_DOT_WIFI_PASSWORD="..."` in
-`firmware/boards/amoled_2_16.defaults`, and do not commit them. Bluetooth advertises as `dot`.
+The host link is still the USB cable. Wi-Fi is used by the `usage` app's
+[standalone mode](firmware/main/apps/usage/README.md#standalone-no-host); Bluetooth LE only connects
+and shows its state for now. Give the device its network over USB with `dot-host setup`, or set a
+default under *Dot: Radios* in menuconfig (Wi-Fi stays off while no name is set). Do not put them in
+`firmware/boards/*.defaults`: those files are committed. Bluetooth advertises as `dot`.
 
 ## Quick start
 
@@ -120,13 +135,19 @@ firmware/                    ESP-IDF project
 │   └── lvgl_port.c          LVGL display, input and tick
 └── main/
     ├── main.c               startup
-    ├── app.c, app.h         app registry and dispatch
+    ├── app.c, app.h         app registry, dispatch and the full-screen idle rule
     ├── serial_link.c        framing for the serial protocol
+    ├── settings.c           Wi-Fi and Claude token, kept in flash
+    ├── radio.c              Wi-Fi and Bluetooth LE
+    ├── status_ui.c          the status row
+    ├── brightness.c         brightness steps on the PWR button
     └── apps/<name>/         <name>.c (data), <name>_ui.c (LVGL screen), README.md
 
 host/                        Python package `dot_host`
 ├── dot_host/cli.py          dot-host entry point and poll loop
+├── dot_host/runner.py       polls whichever app is on screen
 ├── dot_host/serial_link.py  serial port and command listener
+├── dot_host/setup.py        `dot-host setup`
 ├── dot_host/apps/           one module per app, with its data source
 ├── scripts/                 development helpers
 └── tests/
@@ -138,7 +159,8 @@ host/                        Python package `dot_host`
    starting point). Its `name` is the host's name for it. Add its sources to `main/CMakeLists.txt`,
    an option to `main/Kconfig.projbuild` and an `app_register()` to `main/main.c`. Build the UI on
    the screen passed to `create_ui()`, and if the app animates by itself, stop that in `suspend()`
-   and restart it in `resume()`.
+   and restart it in `resume()`. An app may also
+   grow into the full screen in `fullscreen()`, and change its whole screen at once with `app_fade()`.
 2. **Host:** add `dot_host/apps/<name>.py` with an `App` subclass and list it in
    `dot_host/apps/__init__.py` ([details](host/README.md#writing-an-app)).
 3. **Docs:** add a `README.md` next to the firmware app, following the existing ones: what it shows,

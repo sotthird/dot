@@ -6,17 +6,20 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install tools
-        run: pip install ruff clang-format==21.1.8  # keep in step with .pre-commit-config.yaml
+        run: pip install ruff==0.17.8 clang-format==21.1.8  # keep in step with .pre-commit-config.yaml
       - name: Ruff lint
         run: ruff check host
       - name: Ruff format check
@@ -28,8 +31,8 @@ jobs:
     name: Type check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install
@@ -42,23 +45,26 @@ jobs:
     name: Security
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install
         run: pip install -e "host[cpu,spotify]" detect-secrets pip-audit
       - name: Secret scan
-        run: detect-secrets scan --baseline .secrets.baseline
+        # The hook fails on a new secret; `detect-secrets scan` only updates the baseline
+        run: git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
       - name: Dependency vulnerability scan
-        run: pip-audit
+        # CVE-2026-137940: Pillow's ImageMath divide and modulo can crash. No fixed release yet,
+        # and the host does not use ImageMath. Remove the flag once Pillow ships a fix.
+        run: pip-audit --ignore-vuln CVE-2026-137940
 
   test:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install

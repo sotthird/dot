@@ -13,10 +13,21 @@ typedef bool (*usage_host_active_fn)(void);
  * Does nothing unless DOT_USAGE_STANDALONE is on. */
 void usage_standalone_start(usage_publish_fn publish, usage_host_active_fn host_active);
 
+/* Why standalone mode has no fresh reading. */
+typedef enum {
+    USAGE_OK, /* nothing wrong that it knows of, or not standalone */
+    USAGE_NO_WIFI,
+    USAGE_NO_TOKEN,
+    USAGE_TOKEN_REJECTED, /* no more automatic requests until the token changes */
+    USAGE_UNREACHABLE,    /* the request failed; retried less and less often */
+} usage_problem_t;
+
+usage_problem_t usage_standalone_problem(void);
+
 typedef enum {
     USAGE_REFRESH_STARTED,     /* a fetch is on its way */
     USAGE_REFRESH_LIMITED,     /* too many taps; *wait_s says when the next one is accepted */
-    USAGE_REFRESH_UNAVAILABLE, /* not standalone, no Wi-Fi yet, or a host is feeding the app */
+    USAGE_REFRESH_UNAVAILABLE, /* not standalone, or no Wi-Fi yet */
 } usage_refresh_t;
 
 /* A tap asks for an immediate refresh. At most three are accepted a minute, and never within five

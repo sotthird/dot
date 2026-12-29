@@ -38,4 +38,5 @@ const app_t cpu_app = {
     .create_ui = cpu_ui_create,
     .parse = parse,
     .update = update,
+    .fullscreen = cpu_ui_fullscreen,
 };

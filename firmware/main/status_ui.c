@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include "app.h"
 #include "board.h"
 #include "driver/usb_serial_jtag.h"
 #include "lvgl.h"
@@ -15,7 +16,6 @@
 #define COLOR_OK 0x2ECC71
 #define COLOR_NORMAL 0xB0B0B0
 #define COLOR_LOW 0xE74C3C
-#define COLOR_BG 0x121212 /* the apps' background, which the row fades into */
 
 static lv_obj_t* usb_icon;
 static lv_obj_t* wifi_icon;
@@ -35,7 +35,7 @@ static const char* battery_symbol(int percent) {
 }
 
 /* Each icon remembers the colour it should have, so the whole row can fade without losing it.
- * `fade` is 0 when shown and 255 when blended completely into the background. */
+ * `fade` is 0 when shown and 255 when fully transparent: an app may put anything behind the row. */
 #define ITEM_COUNT 4
 static struct {
     lv_obj_t* obj;
@@ -44,9 +44,8 @@ static struct {
 static int32_t fade;
 
 static void paint(unsigned i) {
-    lv_obj_set_style_text_color(
-        items[i].obj,
-        lv_color_mix(lv_color_hex(COLOR_BG), lv_color_hex(items[i].color), (uint8_t)fade), 0);
+    lv_obj_set_style_text_color(items[i].obj, lv_color_hex(items[i].color), 0);
+    lv_obj_set_style_text_opa(items[i].obj, (lv_opa_t)(255 - fade), 0);
 }
 
 static void set_color(lv_obj_t* obj, uint32_t color) {
@@ -104,7 +103,24 @@ static lv_obj_t* make_icon(lv_obj_t* row, unsigned index, const char* symbol) {
     return label;
 }
 
+/* Wake the screen when something is connected or lost. Battery percentages do not count, and
+ * neither does a radio moving between off and trying. */
+static void wake_on_change(void) {
+    static int last = -1;
+    static bool power;
+    int percent;
+    bool charging, usb_power;
+    if (board_battery_read(&percent, &charging, &usb_power))
+        power = usb_power; /* a failed read is not a change */
+    int now = usb_serial_jtag_is_connected() | (radio_wifi_state() == RADIO_CONNECTED) << 1 |
+              (radio_ble_state() == RADIO_CONNECTED) << 2 | power << 3;
+    if (last >= 0 && now != last)
+        app_wake();
+    last = now;
+}
+
 static void poll_cb(lv_timer_t* timer) {
+    wake_on_change();
     set_color(usb_icon, usb_serial_jtag_is_connected() ? COLOR_OK : COLOR_OFF);
     set_color(wifi_icon, radio_color(radio_wifi_state()));
     set_color(ble_icon, radio_color(radio_ble_state()));

@@ -20,6 +20,11 @@ def test_ci_text_is_ascii_and_free_of_delimiters():
     assert ci.ascii_only("fix: café | naïve\nline") == "fix: caf   nave line"
 
 
+def test_terminal_escapes_are_removed():
+    assert ci.ascii_only("a\x1b[2Jb\x07") == "a[2Jb"
+    assert spotify.clean("a\x1b[2Jb\x9b") == "a[2Jb"
+
+
 def test_ci_run_info_skips_missing_parts():
     assert ci.run_info(129, "2m ago") == "#129  2m ago"
     assert ci.run_info(129, "") == "#129"

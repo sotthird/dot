@@ -8,8 +8,9 @@ dependencies = ["pyserial>=3.5"]
 
 [project.optional-dependencies]
 cpu = ["psutil>=5.9"]
-equity = ["requests>=2.31", "python-dotenv>=1.0"]
-spotify = ["spotipy>=2.24", "python-dotenv>=1.0", "pillow>=10.0", "requests>=2.31"]
+# The floors are the first releases without known vulnerabilities.
+equity = ["requests>=2.33", "python-dotenv>=1.2.2"]
+spotify = ["spotipy>=2.25.2", "python-dotenv>=1.2.2", "pillow>=13.0", "requests>=2.33"]
 dev = ["pytest>=8.0", "ruff>=0.4", "mypy>=1.10", "types-requests", "types-psutil"]
 
 [project.scripts]

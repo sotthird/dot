@@ -33,8 +33,7 @@ CI:<state>|<repo>|<title>|<workflow / branch>|<run info>
 
 `state` is `running`, `success`, `failure` or `unknown`. Text is ASCII only and cannot contain `|`.
 The device sends `CMD:ci_refresh` when the orb is tapped, which makes the host fetch and re-send
-immediately. The host also handles `ci_open` (opens the run in a browser), but the current UI does
-not send it.
+immediately.
 
 ## Files
 

@@ -185,3 +185,19 @@ void spotify_ui_set_art(const uint8_t* data, int w, int h, uint32_t color) {
         lv_obj_set_style_shadow_opa(spotify_art_container, LV_OPA_60, 0);
     }
 }
+
+#define SPOTIFY_FULL_ART_SIZE 210
+
+void spotify_ui_fullscreen(bool on) {
+    if (!spotify_header)
+        return;
+    int size = on ? SPOTIFY_FULL_ART_SIZE : SPOTIFY_ART_SIZE;
+    if (on)
+        lv_obj_add_flag(spotify_header, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_remove_flag(spotify_header, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(spotify_art_container, size, size);
+    lv_obj_align(spotify_art_container, LV_ALIGN_TOP_MID, 0, on ? 26 : 55);
+    lv_obj_set_size(spotify_art_img, size, size);
+    lv_image_set_inner_align(spotify_art_img, LV_IMAGE_ALIGN_STRETCH);
+}

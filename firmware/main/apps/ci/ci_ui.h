@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdbool.h>
+
 #include "lvgl.h"
 
 typedef enum {
@@ -28,3 +30,6 @@ void ci_ui_update(const ci_status_t* status);
  */
 void ci_ui_suspend(void);
 void ci_ui_resume(void);
+
+/* Grow the orb into the space the status row and dots leave. */
+void ci_ui_fullscreen(bool on);

@@ -78,6 +78,16 @@ def parse_limits(headers, now: float) -> dict[str, tuple[int, int]]:
     return limits
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would send the token on to wherever a redirect points; fail instead."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def fetch_limits(token: str) -> dict[str, tuple[int, int]]:
     """Ask the API for the plan utilization with a minimal request."""
     request = urllib.request.Request(
@@ -92,7 +102,7 @@ def fetch_limits(token: str) -> dict[str, tuple[int, int]]:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        with _opener.open(request, timeout=REQUEST_TIMEOUT) as response:
             return parse_limits(response.headers, time.time())
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
@@ -171,23 +181,34 @@ def percent_field(tokens: int, limit: int) -> str:
     return str(round(tokens / limit * 100)) if limit > 0 else "-1"
 
 
+def week_number(reset: float) -> int:
+    """Goes up each time the 7-day window starts over; ``reset`` is when it next does (epoch).
+
+    The device's own fetch computes the same number: usage_week_number() in usage_math.h.
+    """
+    return int(reset + 1000) // (7 * 24 * 3600)
+
+
 def summary_message(
     today: int,
     five_hours: int,
-    week: int,
+    seven_days: int,
     messages: int,
     pct_5h: str = "-1",
     pct_7d: str = "-1",
     reset_5h: int = -1,
     reset_7d: int = -1,
+    week: int = -1,
 ) -> str:
     """``US:S|<today>|<5h>|<7d>|<messages today>|<5h %>|<7d %>|<5h reset min>|<7d reset min>``.
 
     The token counts are already abbreviated. A percentage or reset time of ``-1`` is unknown.
+    The number of the week (see week_number()) follows as ``|<week>`` if it is known.
     """
+    known_week = f"|{week}" if week >= 0 else ""
     return (
-        f"US:S|{format_tokens(today)}|{format_tokens(five_hours)}|{format_tokens(week)}|"
-        f"{messages}|{pct_5h}|{pct_7d}|{reset_5h}|{reset_7d}\n"
+        f"US:S|{format_tokens(today)}|{format_tokens(five_hours)}|{format_tokens(seven_days)}|"
+        f"{messages}|{pct_5h}|{pct_7d}|{reset_5h}|{reset_7d}{known_week}\n"
     )
 
 
@@ -202,6 +223,7 @@ class UsageApp(App):
         self._limit_7d = 0
         self._limits: dict[str, tuple[int, int]] | None = None
         self._last_limits: float | None = None
+        self._refresh = False  # set from the serial thread, acted on by poll()
 
     def start(self) -> None:
         try:
@@ -222,6 +244,11 @@ class UsageApp(App):
 
     def on_activate(self) -> None:
         self._last_scan = None
+
+    def on_command(self, cmd: str) -> None:
+        if cmd == "usage_refresh":
+            print(">>> Command: usage_refresh")
+            self._refresh = True
 
     def _scan(self) -> dict[str, tuple[datetime, int]]:
         """Merge every recent transcript, re-reading only the files that changed."""
@@ -265,6 +292,9 @@ class UsageApp(App):
 
     def poll(self) -> list[str | bytes]:
         now = time.monotonic()
+        if self._refresh:  # a tap: ask again now, for the counts and the utilization
+            self._refresh = False
+            self._last_scan = self._last_limits = None
         if self._last_scan is not None and now - self._last_scan < SCAN_INTERVAL:
             return []
         self._last_scan = now
@@ -273,6 +303,7 @@ class UsageApp(App):
         if self._limits:
             (pct_5h, reset_5h), (pct_7d, reset_7d) = self._limits["5h"], self._limits["7d"]
             percents = (str(pct_5h), str(pct_7d), reset_5h, reset_7d)
+            number = week_number(time.time() + reset_7d * 60)
         else:
             percents = (
                 percent_field(five_hours, self._limit_5h),
@@ -280,6 +311,7 @@ class UsageApp(App):
                 -1,
                 -1,
             )
-        msg = summary_message(today, five_hours, week, messages, *percents)
+            number = -1
+        msg = summary_message(today, five_hours, week, messages, *percents, week=number)
         print(f"Usage: {msg.strip().removeprefix('US:S|')}")
         return [msg]

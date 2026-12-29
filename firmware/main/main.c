@@ -12,6 +12,7 @@
 #include "radio.h"
 #include "sdkconfig.h"
 #include "serial_link.h"
+#include "settings.h"
 #include "status_ui.h"
 
 #define UI_TASK_MAX_SLEEP_MS 5
@@ -34,6 +35,7 @@ void app_main(void) {
     board_init();
 
     app_init();
+    settings_init(); /* before the apps, which may read what they stored */
 
     /* Swipe order. The first enabled app is shown at startup. */
 #if CONFIG_DOT_APP_CI
