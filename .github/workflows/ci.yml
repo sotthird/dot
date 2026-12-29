@@ -51,7 +51,9 @@ jobs:
       - name: Secret scan
         run: detect-secrets scan --baseline .secrets.baseline
       - name: Dependency vulnerability scan
-        run: pip-audit
+        # CVE-2026-137940: Pillow's ImageMath divide and modulo can crash. No fixed release yet,
+        # and the host does not use ImageMath. Remove the flag once Pillow ships a fix.
+        run: pip-audit --ignore-vuln CVE-2026-137940
 
   test:
     name: Tests
