@@ -1,6 +1,11 @@
 import json
+import threading
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import pytest
+
+from dot_host.apps import usage
 from dot_host.apps.usage import (
     LimitsUnavailable,
     UsageApp,
@@ -183,3 +188,30 @@ def test_tap_refreshes_at_once(tmp_path, monkeypatch):
     assert len(app.poll()) == 1
     assert len(asked) == 2
     assert app.poll() == []  # one tap, one refresh
+
+
+def test_the_token_does_not_follow_redirects(monkeypatch):
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(self.path)
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere")
+            self.end_headers()
+
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(usage, "API_URL", f"http://127.0.0.1:{server.server_port}/first")
+        with pytest.raises(LimitsUnavailable, match="302"):
+            usage.fetch_limits("token")
+        server.shutdown()
+    assert seen == ["/first"]

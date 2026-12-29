@@ -59,8 +59,8 @@ while connecting or advertising, and grey when off.
 The host link is still the USB cable. Wi-Fi is used by the `usage` app's
 [standalone mode](firmware/main/apps/usage/README.md#standalone-no-host); Bluetooth LE only connects
 and shows its state for now. Give the device its network over USB with `dot-host setup`, or set a
-default under *Dot: Radios* in menuconfig (Wi-Fi stays off while no name is set). With PlatformIO, put `CONFIG_DOT_WIFI_SSID="..."` and `CONFIG_DOT_WIFI_PASSWORD="..."` in
-`firmware/boards/amoled_2_16.defaults`, and do not commit them. Bluetooth advertises as `dot`.
+default under *Dot: Radios* in menuconfig (Wi-Fi stays off while no name is set). Do not put them in
+`firmware/boards/*.defaults`: those files are committed. Bluetooth advertises as `dot`.
 
 ## Quick start
 

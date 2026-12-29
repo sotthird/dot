@@ -12,6 +12,7 @@
 #include "radio.h"
 #include "sdkconfig.h"
 #include "serial_link.h"
+#include "settings.h"
 #include "status_ui.h"
 
 #define UI_TASK_MAX_SLEEP_MS 5
@@ -53,6 +54,7 @@ void app_main(void) {
 #endif
     app_create_uis();
 #if CONFIG_DOT_BOARD_AMOLED_2_16
+    settings_init();
     status_ui_start();
     brightness_start();
     radio_start();

@@ -78,6 +78,16 @@ def parse_limits(headers, now: float) -> dict[str, tuple[int, int]]:
     return limits
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would send the token on to wherever a redirect points; fail instead."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def fetch_limits(token: str) -> dict[str, tuple[int, int]]:
     """Ask the API for the plan utilization with a minimal request."""
     request = urllib.request.Request(
@@ -92,7 +102,7 @@ def fetch_limits(token: str) -> dict[str, tuple[int, int]]:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        with _opener.open(request, timeout=REQUEST_TIMEOUT) as response:
             return parse_limits(response.headers, time.time())
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):

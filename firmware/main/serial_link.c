@@ -1,5 +1,6 @@
 #include "serial_link.h"
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -12,6 +13,9 @@
 #include "settings.h"
 
 #define LINE_BYTES 256
+#define READ_WAIT_MS 100
+#define IMAGE_SIDE_MAX 480
+#define IMAGE_STALL_MS 2000 /* a host that goes quiet for this long mid-image is gone */
 
 static const char* TAG = "serial";
 
@@ -22,6 +26,13 @@ typedef struct {
     int w, h;
     uint32_t color;
 } image_rx_t;
+
+/* Whether the size matches the dimensions: whoever draws the image trusts them to stay inside the
+ * buffer. RGB565, two bytes a pixel. */
+static bool image_size_ok(int w, int h, unsigned nbytes) {
+    return w > 0 && h > 0 && w <= IMAGE_SIDE_MAX && h <= IMAGE_SIDE_MAX &&
+           nbytes == (unsigned)w * (unsigned)h * 2;
+}
 
 static void image_rx_finish(image_rx_t* rx) {
     if (rx->dst)
@@ -47,17 +58,20 @@ static void on_config(const char* arg) {
     serial_link_send(settings_set(key, sep + 1) ? "CFG:OK\n" : "CFG:ERR\n");
 }
 
-static void on_line(const char* line, image_rx_t* rx) {
+/* `cut` means the line was longer than the buffer. Its start may still be worth showing, but not
+ * worth storing: a setting would be saved incomplete. */
+static void on_line(const char* line, bool cut, image_rx_t* rx) {
     unsigned nbytes, color;
     if (strncmp(line, "CFG:", 4) == 0) {
-        on_config(line + 4);
+        if (cut)
+            serial_link_send("CFG:ERR\n");
+        else
+            on_config(line + 4);
     } else if (sscanf(line, "IMG:%dx%d:%u:%x", &rx->w, &rx->h, &nbytes, &color) == 4) {
         rx->color = color;
-        rx->dst = app_image_buffer(nbytes);
+        rx->dst = image_size_ok(rx->w, rx->h, nbytes) ? app_image_buffer(nbytes) : NULL;
         rx->received = 0;
         rx->remaining = nbytes;
-        if (nbytes == 0)
-            image_rx_finish(rx);
     } else {
         app_handle_line(line);
     }
@@ -66,11 +80,20 @@ static void on_line(const char* line, image_rx_t* rx) {
 static void reader_task(void* arg) {
     char line[LINE_BYTES];
     size_t len = 0;
+    bool cut = false;
+    int quiet_ms = 0;
     image_rx_t rx = {0};
     uint8_t chunk[64];
 
     for (;;) {
-        int n = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(100));
+        int n = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(READ_WAIT_MS));
+
+        /* Give up on an image that stopped arriving, or it would swallow the next host's lines */
+        quiet_ms = n > 0 ? 0 : quiet_ms + READ_WAIT_MS;
+        if (quiet_ms >= IMAGE_STALL_MS) {
+            rx.remaining = 0;
+            quiet_ms = 0;
+        }
 
         for (int i = 0; i < n;) {
             if (rx.remaining > 0) {
@@ -89,10 +112,13 @@ static void reader_task(void* arg) {
             if (c != '\n' && c != '\r') {
                 if (len < sizeof(line) - 1)
                     line[len++] = c;
+                else
+                    cut = true;
             } else if (len > 0) {
                 line[len] = '\0';
+                on_line(line, cut, &rx);
                 len = 0;
-                on_line(line, &rx);
+                cut = false;
             }
         }
     }

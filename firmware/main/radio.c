@@ -7,7 +7,6 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
-#include "nvs_flash.h"
 #include "sdkconfig.h"
 #include "settings.h"
 
@@ -75,8 +74,9 @@ static void wifi_start(void) {
         esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi_event, NULL));
 
     wifi_config_t cfg = {0};
-    strlcpy((char*)cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid));
-    strlcpy((char*)cfg.sta.password, password, sizeof(cfg.sta.password));
+    /* Not strlcpy: a full-length name or key fills its field, with no room for a terminator */
+    memcpy(cfg.sta.ssid, ssid, strnlen(ssid, sizeof(cfg.sta.ssid)));
+    memcpy(cfg.sta.password, password, strnlen(password, sizeof(cfg.sta.password)));
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_start());
@@ -154,16 +154,6 @@ static void ble_start(void) {
 #endif
 
 void radio_start(void) {
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
-    }
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "NVS init failed: %s", esp_err_to_name(err));
-        return;
-    }
-
     /* Bluetooth first: its controller needs one large block of internal RAM, which Wi-Fi leaves
      * too fragmented to find (ESP_ERR_NO_MEM) once it has started. */
     ESP_LOGI(TAG, "free internal RAM before radios: %u",

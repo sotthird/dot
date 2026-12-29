@@ -49,21 +49,13 @@ static void update(void) {
         ci_ui_update(&s);
 }
 
-static void suspend(void) {
-    ci_ui_suspend();
-}
-
-static void resume(void) {
-    ci_ui_resume();
-}
-
 const app_t ci_app = {
     .name = "ci",
     .prefix = "CI:",
     .create_ui = create_ui,
     .parse = parse,
     .update = update,
-    .suspend = suspend,
-    .resume = resume,
+    .suspend = ci_ui_suspend,
+    .resume = ci_ui_resume,
     .fullscreen = ci_ui_fullscreen,
 };

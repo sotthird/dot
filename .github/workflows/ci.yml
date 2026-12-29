@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint
@@ -49,7 +52,8 @@ jobs:
       - name: Install
         run: pip install -e "host[cpu,spotify]" detect-secrets pip-audit
       - name: Secret scan
-        run: detect-secrets scan --baseline .secrets.baseline
+        # The hook fails on a new secret; `detect-secrets scan` only updates the baseline
+        run: git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
       - name: Dependency vulnerability scan
         # CVE-2026-137940: Pillow's ImageMath divide and modulo can crash. No fixed release yet,
         # and the host does not use ImageMath. Remove the flag once Pillow ships a fix.

@@ -39,6 +39,7 @@ void cpu_ui_create(lv_obj_t* scr) {
 void cpu_ui_update(float cpu_pct) {
     if (!cpu_pct_label || !cpu_arc)
         return;
+    cpu_pct = LV_CLAMP(0.0f, cpu_pct, 100.0f);
     char buf[16];
     snprintf(buf, sizeof(buf), "%.1f%%", cpu_pct);
     lv_label_set_text(cpu_pct_label, buf);

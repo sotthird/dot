@@ -17,6 +17,8 @@ import serial
 
 REPLY_TIMEOUT = 5.0  # seconds to wait for the device to acknowledge a setting
 READY_TIMEOUT = 15.0  # seconds to wait for the firmware to come up after the port opens
+# The most bytes the device can use of each setting (Wi-Fi's own limits; its token buffer)
+MAX_BYTES = {"wifi_ssid": 32, "wifi_pass": 64, "claude_tok": 199}
 LOG_SECONDS = 20  # with --debug, how long to show the device's own log after it restarts
 
 
@@ -35,8 +37,10 @@ def send_setting(
     ser: serial.Serial, key: str, value: str, say: Callable[[str], None] = print
 ) -> None:
     """Send one ``CFG:<key>|<value>`` line and wait for the device to say ``CFG:OK``."""
-    if "\n" in value or "\r" in value or len(value) > 200:
-        raise SetupError(f"{key}: value is too long or has a line break")
+    if any(ord(c) < 32 for c in value):
+        raise SetupError(f"{key}: value has a line break or control character")
+    if len(value.encode()) > MAX_BYTES[key]:
+        raise SetupError(f"{key}: value is longer than {MAX_BYTES[key]} bytes")
     say(f"-> CFG:{key}|{mask(key, value)}")
     ser.write(f"CFG:{key}|{value}\n".encode())
     ser.flush()

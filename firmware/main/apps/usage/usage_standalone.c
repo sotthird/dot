@@ -107,6 +107,7 @@ static fetch_t fetch(const char* token) {
         .user_data = &limits,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 20000,
+        .disable_auto_redirect = true, /* the token goes to this host and no other */
     };
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     if (!client)

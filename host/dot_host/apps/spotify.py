@@ -17,6 +17,7 @@ from spotipy.oauth2 import SpotifyOAuth
 from .base import App
 
 ART_SIZE = 180  # must match the firmware's image buffer
+ART_FORMATS = ("JPEG", "PNG")  # keeps downloads away from Pillow's many lesser-used decoders
 
 # LVGL's built-in Montserrat fonts only cover the basic ASCII range, so typographic
 # punctuation Spotify sends (curly quotes, dashes, ellipsis) would render as a
@@ -36,7 +37,8 @@ def clean(s: str) -> str:
     """Normalize characters that cannot be displayed or would corrupt the protocol."""
     for unicode_char, ascii_char in ASCII_PUNCTUATION.items():
         s = s.replace(unicode_char, ascii_char)
-    return s.replace("|", " ").replace("\n", " ").replace("\r", " ")
+    s = s.replace("|", " ").replace("\n", " ").replace("\r", " ")
+    return "".join(c for c in s if c.isprintable())
 
 
 def format_msg(
@@ -93,7 +95,8 @@ def fetch_album_art_rgb565(
     try:
         resp = requests.get(url, timeout=5)
         resp.raise_for_status()
-        img = Image.open(BytesIO(resp.content)).convert("RGB").resize((size, size))
+        img: Image.Image = Image.open(BytesIO(resp.content), formats=ART_FORMATS)
+        img = img.convert("RGB").resize((size, size))
         accent = extract_accent_color(img)
         raw = img.tobytes()  # packed R, G, B bytes
         rgb565 = array(
@@ -123,6 +126,7 @@ class SpotifyApp(App):
     def __init__(self) -> None:
         self._sp: spotipy.Spotify | None = None
         self._art_album_id: str | None = None
+        self._retry_at = 0.0  # after a rate limit, monotonic time of the next request
 
     def start(self) -> None:
         load_dotenv()  # SPOTIFY_CLIENT_ID / _SECRET / REDIRECT_URI, from host/.env
@@ -142,15 +146,16 @@ class SpotifyApp(App):
 
     def _now_playing(self):
         """The current playback item and its state, or None if nothing is playing."""
-        if self._sp is None:
+        if self._sp is None or time.monotonic() < self._retry_at:
             return None
         try:
             result = self._sp.currently_playing()
         except Exception as e:
             if getattr(e, "http_status", None) == 429:
-                retry_after = int(getattr(e, "headers", {}).get("Retry-After", 5))
+                # Not a sleep: that would hold up the other apps too
+                retry_after = int((getattr(e, "headers", None) or {}).get("Retry-After", 5))
                 print(f"Rate limited - waiting {retry_after}s")
-                time.sleep(retry_after)
+                self._retry_at = time.monotonic() + retry_after
             return None  # any other error: skip this cycle silently
         return result if result and result.get("item") else None
 
@@ -160,8 +165,8 @@ class SpotifyApp(App):
             return []
 
         item = result["item"]
-        track = item["name"]
-        artist = item["artists"][0]["name"]
+        track = clean(item["name"])
+        artist = clean(item["artists"][0]["name"])
         is_playing = result.get("is_playing", False)
         progress_ms = result.get("progress_ms", 0) or 0
         duration_ms = item.get("duration_ms", 0) or 0

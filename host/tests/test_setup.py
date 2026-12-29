@@ -52,6 +52,17 @@ def test_line_break_in_value_is_refused():
         setup.send_setting(FakeSerial([]), "claude_tok", "a\nCFG:REBOOT")
 
 
+def test_values_the_device_would_cut_short_are_refused():
+    for key, limit in setup.MAX_BYTES.items():
+        ser = FakeSerial(["CFG:OK\n"])
+        setup.send_setting(ser, key, "x" * limit, say=lambda _: None)
+        assert len(ser.written) == 1
+        with pytest.raises(setup.SetupError, match="longer"):
+            setup.send_setting(FakeSerial([]), key, "x" * (limit + 1))
+    with pytest.raises(setup.SetupError, match="longer"):  # bytes count, not characters
+        setup.send_setting(FakeSerial([]), "wifi_ssid", "é" * 17)
+
+
 def test_progress_hides_secrets(capsys):
     ser = FakeSerial(["CFG:OK\n", "CFG:OK\n", "CFG:OK\n"])
     setup.apply(ser, {"wifi_ssid": "home", "wifi_pass": "hunter2", "claude_tok": "sk-ant-oat01-x"})

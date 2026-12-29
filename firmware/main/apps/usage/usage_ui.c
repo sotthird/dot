@@ -42,6 +42,10 @@ LV_FONT_DECLARE(usage_font_34);
 #define FIVE_HOURS_MIN (5 * 60)
 #define WEEK_MIN (7 * 24 * 60)
 
+/* Far beyond any real reading, and small enough that the arithmetic on them cannot overflow */
+#define PCT_MAX 999
+#define RESET_MAX_MIN 99999
+
 #define ROLL_MS 900
 #define FRAME_MS 40
 #define SWEEP_EVERY_MS 3000
@@ -381,8 +385,8 @@ static void set_outlook(window_t* win, int pct, int left_at_reading, int window_
 static void set_window(window_t* win, const char* tokens, const char* pct_text,
                        const char* reset_text, int window_min, int age_min) {
     char buf[32], time[16];
-    int pct = atoi(pct_text);
-    int left_at_reading = atoi(reset_text);
+    int pct = LV_MIN(atoi(pct_text), PCT_MAX);
+    int left_at_reading = LV_CLAMP(-1, atoi(reset_text), RESET_MAX_MIN);
     int left = usage_minutes_left(left_at_reading, age_min);
 
     if (pct < 0) {

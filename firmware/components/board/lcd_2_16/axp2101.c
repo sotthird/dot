@@ -38,8 +38,7 @@ static esp_err_t write_reg(uint8_t reg, uint8_t value) {
 static esp_err_t set_bits(uint8_t reg, uint8_t bits) {
     uint8_t cur;
     ESP_RETURN_ON_ERROR(read_reg(reg, &cur), TAG, "read reg 0x%02x", reg);
-    const uint8_t buf[2] = {reg, cur | bits};
-    return i2c_master_transmit(s_dev, buf, sizeof(buf), I2C_TIMEOUT_MS);
+    return write_reg(reg, cur | bits);
 }
 
 esp_err_t axp2101_init(i2c_master_bus_handle_t bus) {

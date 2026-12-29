@@ -6,8 +6,8 @@
 #include "usage_standalone.h"
 
 /* Claude Code token usage: a line for today, then a card each for the last 5 hours and 7 days,
- * with the percentage used as an odometer, a bar of blocks marked with how far through the window
- * it is, when it resets and where the current pace leads. A percentage of "-1" is unknown, and the
+ * with the percentage used as an odometer, a bar of blocks, when it resets and where the current
+ * pace leads. A percentage of "-1" is unknown, and the
  * token count is shown alone. */
 void usage_ui_create(lv_obj_t* screen);
 
