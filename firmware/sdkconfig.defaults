@@ -1,6 +1,8 @@
 # Flash and partitions
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
+# An update that does not keep running is replaced by the version before it (main/update.c)
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # Octal PSRAM. Fetching instructions and rodata from it frees internal RAM and
 # helps the RGB panel reach a higher pixel clock with its framebuffer in PSRAM.

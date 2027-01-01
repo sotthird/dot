@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "driver/usb_serial_jtag.h"
 #include "esp_timer.h"
 #include "nvs.h"
 #include "usage_limiter.h"
@@ -15,7 +16,8 @@
 #define NVS_NAMESPACE "dot"
 #define STALE_US (USAGE_STALE_MIN * 60LL * 1000000)
 
-static volatile int64_t last_host_us = -HOST_QUIET_US;
+static volatile int64_t last_host_us = -HOST_QUIET_US; /* any line from the host */
+static volatile bool host_has_plan; /* whether that line held the real plan utilization */
 
 static struct {
     char today[FIELD_MAX];
@@ -27,6 +29,7 @@ static struct {
     char reset_5h[FIELD_MAX];
     char reset_7d[FIELD_MAX];
     char week_number[FIELD_MAX];
+    bool plan; /* the real plan utilization, not just token counts or budgets */
     bool pending;
     int64_t read_us; /* when this reading arrived; 0 before the first */
 } latest;
@@ -47,10 +50,12 @@ static bool next_field(const char** p, char* dst) {
 }
 
 /* US:S|<today>|<5h>|<7d>|<messages today>|<5h %>|<7d %>|<5h reset min>|<7d reset min>|<week>
- * -1 (or a missing field) from the percentages on means the host does not know it. */
-static void ingest(const char* line) {
+ * -1 (or a missing field) from the percentages on means the host does not know it.
+ * Returns whether it holds the real plan utilization. A line without it does not replace a recent
+ * one that has it. */
+static bool ingest(const char* line) {
     if (strncmp(line, "US:S|", 5) != 0)
-        return;
+        return false;
 
     char today[FIELD_MAX], five_hours[FIELD_MAX], week[FIELD_MAX], messages[FIELD_MAX];
     char pct_5h[FIELD_MAX] = "-1", pct_7d[FIELD_MAX] = "-1";
@@ -59,12 +64,18 @@ static void ingest(const char* line) {
     const char* p = line + 5;
     if (!next_field(&p, today) || !next_field(&p, five_hours) || !next_field(&p, week) ||
         !next_field(&p, messages))
-        return;
+        return false;
     if (next_field(&p, pct_5h) && next_field(&p, pct_7d) && next_field(&p, reset_5h) &&
         next_field(&p, reset_7d))
         next_field(&p, week_number);
+    bool plan = usage_is_plan(atoi(pct_5h), atoi(pct_7d), atoi(reset_5h), atoi(reset_7d));
+    int64_t now = esp_timer_get_time();
 
     app_lock();
+    if (!plan && latest.plan && now - latest.read_us < STALE_US) {
+        app_unlock();
+        return false;
+    }
     memcpy(latest.today, today, FIELD_MAX);
     memcpy(latest.five_hours, five_hours, FIELD_MAX);
     memcpy(latest.week, week, FIELD_MAX);
@@ -74,18 +85,30 @@ static void ingest(const char* line) {
     memcpy(latest.reset_5h, reset_5h, FIELD_MAX);
     memcpy(latest.reset_7d, reset_7d, FIELD_MAX);
     memcpy(latest.week_number, week_number, FIELD_MAX);
+    latest.plan = plan;
     latest.pending = true;
-    latest.read_us = esp_timer_get_time();
+    latest.read_us = now;
     app_unlock();
+    return plan;
 }
 
-static void parse(const char* line) {
-    last_host_us = esp_timer_get_time();
+static void publish_own(const char* line) {
     ingest(line);
 }
 
+static void parse(const char* line) {
+    host_has_plan = ingest(line);
+    last_host_us = esp_timer_get_time();
+}
+
+/* A host is on the other end of the cable. Unplugging it counts at once. */
+static bool host_present(void) {
+    return usb_serial_jtag_is_connected() && esp_timer_get_time() - last_host_us < HOST_QUIET_US;
+}
+
+/* The host knows the plan utilization, so the device need not ask for it. */
 static bool host_active(void) {
-    return esp_timer_get_time() - last_host_us < HOST_QUIET_US;
+    return host_has_plan && host_present();
 }
 
 /* Whose turn it is to live on the screen, and the week that was last seen; kept in flash, so the
@@ -129,12 +152,15 @@ static void create_ui(lv_obj_t* screen) {
     load_turn();
     usage_ui_set_critter(turn.number);
     usage_ui_create(screen);
-    usage_standalone_start(ingest, host_active);
+    usage_standalone_start(publish_own, host_active);
 }
 
 usage_refresh_t usage_refresh(uint32_t* wait_s) {
-    if (!host_active())
-        return usage_standalone_refresh(wait_s);
+    if (!host_active()) {
+        usage_refresh_t result = usage_standalone_refresh(wait_s);
+        if (result != USAGE_REFRESH_UNAVAILABLE || !host_present())
+            return result;
+    }
 
     /* Each refresh costs the host a request, so host taps are limited like standalone ones. */
     static limiter_t limiter;
@@ -158,7 +184,11 @@ static void update(void) {
     int64_t age_us = copy.read_us ? esp_timer_get_time() - copy.read_us : 0;
     int age_min = (int)(age_us / 60000000);
     bool stale = age_us >= STALE_US;
-    usage_problem_t problem = host_active() ? USAGE_OK : usage_standalone_problem();
+    /* A host without the plan utilization is still good for what it sent, if that is on screen */
+    bool host_feeds = host_active() || (host_present() && copy.read_us && !copy.plan);
+    usage_problem_t problem = host_feeds ? USAGE_OK : usage_standalone_problem();
+    if (problem == USAGE_NOT_SET_UP && usb_serial_jtag_is_connected())
+        problem = host_present() ? USAGE_OK : USAGE_NO_HOST; /* it may only have missed a reading */
     /* One failed request is not worth mentioning while the last reading is still recent */
     if (problem == USAGE_UNREACHABLE && copy.read_us && !stale)
         problem = USAGE_OK;

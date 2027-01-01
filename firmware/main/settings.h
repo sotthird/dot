@@ -3,11 +3,12 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* Settings the user gives the device over USB (`dot-host setup`) instead of building them in:
- * Wi-Fi credentials and the Claude token. Kept in flash (NVS), not in the firmware image. */
-#define SETTING_WIFI_SSID "wifi_ssid"
-#define SETTING_WIFI_PASS "wifi_pass"
+/* Settings the user gives the device over USB (`dot-host setup`) instead of building them in. Kept
+ * in flash (NVS), not in the firmware image. Wi-Fi networks have a list of their own, in wifi.c. */
 #define SETTING_CLAUDE_TOKEN "claude_tok"
+/* The one network that earlier firmware kept; wifi.c moves it into its list */
+#define SETTING_OLD_WIFI_SSID "wifi_ssid"
+#define SETTING_OLD_WIFI_PASS "wifi_pass"
 
 /* Open the flash storage, erasing it only if it is unusable. Call once, before anything reads a
  * setting. */

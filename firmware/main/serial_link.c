@@ -7,10 +7,9 @@
 #include "app.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_log.h"
-#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "settings.h"
+#include "setup_link.h"
 
 #define LINE_BYTES 256
 #define READ_WAIT_MS 100
@@ -39,34 +38,16 @@ static void image_rx_finish(image_rx_t* rx) {
         app_handle_image(rx->dst, rx->w, rx->h, rx->color);
 }
 
-/* CFG:<key>|<value> stores a setting, CFG:REBOOT restarts. Answers CFG:OK or CFG:ERR. Handled
- * here, not by an app, so it works whichever screen is showing. Values are never logged. */
-static void on_config(const char* arg) {
-    if (strcmp(arg, "REBOOT") == 0) {
-        serial_link_send("CFG:OK\n");
-        vTaskDelay(pdMS_TO_TICKS(200));
-        esp_restart();
-    }
-    char key[16];
-    const char* sep = strchr(arg, '|');
-    if (!sep || (size_t)(sep - arg) >= sizeof(key)) {
-        serial_link_send("CFG:ERR\n");
-        return;
-    }
-    memcpy(key, arg, sep - arg);
-    key[sep - arg] = '\0';
-    serial_link_send(settings_set(key, sep + 1) ? "CFG:OK\n" : "CFG:ERR\n");
-}
-
 /* `cut` means the line was longer than the buffer. Its start may still be worth showing, but not
  * worth storing: a setting would be saved incomplete. */
 static void on_line(const char* line, bool cut, image_rx_t* rx) {
     unsigned nbytes, color;
+    /* Not for an app, so that setup works whichever screen is showing */
     if (strncmp(line, "CFG:", 4) == 0) {
         if (cut)
             serial_link_send("CFG:ERR\n");
         else
-            on_config(line + 4);
+            setup_link_handle(line + 4);
     } else if (sscanf(line, "IMG:%dx%d:%u:%x", &rx->w, &rx->h, &nbytes, &color) == 4) {
         rx->color = color;
         rx->dst = image_size_ok(rx->w, rx->h, nbytes) ? app_image_buffer(nbytes) : NULL;

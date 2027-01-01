@@ -41,6 +41,8 @@ void app_wake(void);
 /* LVGL task: dip the active screen through black and call `swap` while it is dark, for an app that
  * changes its whole screen at once. Calls `swap` right away if a fade is already running. */
 void app_fade(void (*swap)(void));
+/* LVGL task: something covers the apps, so a swipe must not switch between them. */
+void app_set_covered(bool on);
 /* LVGL task: nothing has happened for APP_IDLE_MS. */
 bool app_is_idle(void);
 

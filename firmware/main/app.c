@@ -41,6 +41,7 @@ static uint8_t* image_buf;
 static lv_obj_t* dots[APP_MAX][APP_MAX]; /* per screen */
 static uint32_t woke_at;                 /* tick of the last app_wake() */
 static bool full;
+static bool covered;
 
 void app_init(void) {
     mutex = xSemaphoreCreateMutex();
@@ -116,6 +117,10 @@ void app_wake(void) {
     woke_at = lv_tick_get();
 }
 
+void app_set_covered(bool on) {
+    covered = on;
+}
+
 bool app_is_idle(void) {
     /* Touch and rotation count as display activity; app_wake() covers the rest */
     return lv_display_get_inactive_time(NULL) >= APP_IDLE_MS &&
@@ -172,7 +177,7 @@ static void swipe_timer_cb(lv_timer_t* timer) {
     static bool tracking;
     lv_indev_t* indev = lv_timer_get_user_data(timer);
 
-    if (lv_indev_get_state(indev) != LV_INDEV_STATE_PRESSED) {
+    if (covered || lv_indev_get_state(indev) != LV_INDEV_STATE_PRESSED) {
         tracking = false;
         return;
     }

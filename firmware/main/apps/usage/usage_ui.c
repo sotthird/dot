@@ -438,7 +438,10 @@ static void tapped_cb(lv_event_t* e) {
             snprintf(buf, sizeof(buf), "Refreshing...");
             break;
         case USAGE_REFRESH_LIMITED:
-            snprintf(buf, sizeof(buf), "Easy: try again in %us", (unsigned)wait_s);
+            if (wait_s < 120)
+                snprintf(buf, sizeof(buf), "Easy: try again in %us", (unsigned)wait_s);
+            else
+                snprintf(buf, sizeof(buf), "Easy: try again in %um", (unsigned)(wait_s + 59) / 60);
             break;
         default:
             return;
@@ -615,10 +618,12 @@ void usage_ui_update(const char* today, const char* five_hours, const char* week
 /* Short enough for the top of the round display. */
 static const char* problem_text(usage_problem_t problem) {
     switch (problem) {
+        case USAGE_NOT_SET_UP:
+            return "Plug in, run dot-host setup";
+        case USAGE_NO_HOST:
+            return "Start dot-host on computer";
         case USAGE_NO_WIFI:
             return "No Wi-Fi";
-        case USAGE_NO_TOKEN:
-            return "Run dot-host setup";
         case USAGE_TOKEN_REJECTED:
             return "Token rejected";
         case USAGE_UNREACHABLE:

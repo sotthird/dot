@@ -14,11 +14,11 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "radio.h"
 #include "sdkconfig.h"
 #include "settings.h"
 #include "usage_limiter.h"
 #include "usage_math.h"
+#include "wifi.h"
 
 #if CONFIG_DOT_USAGE_STANDALONE
 
@@ -39,17 +39,36 @@ typedef struct {
     long reset_5h, reset_7d; /* epoch seconds */
     time_t now;              /* the server's clock, from the Date header; no SNTP needed */
     bool has_5h, has_7d;
+    long retry_after; /* seconds */
 } limits_t;
 
 static usage_publish_fn publish;
 static usage_host_active_fn host_active;
 static TaskHandle_t task;
 static volatile usage_problem_t problem;
+static volatile usage_token_t token_state = USAGE_TOKEN_UNTESTED;
+static volatile bool test_wanted;
+static volatile unsigned token_number; /* goes up with every token stored */
 static limiter_t limiter;
-static portMUX_TYPE limiter_lock = portMUX_INITIALIZER_UNLOCKED;
+/* No request before these, not even for a tap: after failures, and as the server asked */
+static int64_t backoff_until_ms, server_until_ms;
+static portMUX_TYPE limiter_lock = portMUX_INITIALIZER_UNLOCKED; /* guards the three above */
 
 static int64_t now_ms(void) {
     return esp_timer_get_time() / 1000;
+}
+
+static void set_time(int64_t* until_ms, int64_t value) {
+    portENTER_CRITICAL(&limiter_lock);
+    *until_ms = value;
+    portEXIT_CRITICAL(&limiter_lock);
+}
+
+/* Milliseconds until a request is allowed again; 0 if it is now. Call with the lock held. */
+static int64_t held_ms(void) {
+    int64_t until = backoff_until_ms > server_until_ms ? backoff_until_ms : server_until_ms;
+    int64_t wait = until - now_ms();
+    return wait > 0 ? wait : 0;
 }
 
 /* UTC struct tm to epoch seconds (newlib has no timegm). Days-from-civil, after H. Hinnant. */
@@ -80,6 +99,8 @@ static esp_err_t on_http_event(esp_http_client_event_t* e) {
         l->reset_5h = strtol(value, NULL, 10);
     } else if (strcasecmp(key, "anthropic-ratelimit-unified-7d-reset") == 0) {
         l->reset_7d = strtol(value, NULL, 10);
+    } else if (strcasecmp(key, "retry-after") == 0) {
+        l->retry_after = strtol(value, NULL, 10);
     } else if (strcasecmp(key, "date") == 0) {
         struct tm tm = {0};
         if (strptime(value, "%a, %d %b %Y %H:%M:%S", &tm))
@@ -122,6 +143,12 @@ static fetch_t fetch(const char* token) {
     esp_err_t err = esp_http_client_perform(client);
     int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
+    uint32_t asked_ms = usage_retry_after_ms(limits.retry_after);
+    /* Only an answer that it is fine again ends a wait early, not one that never came */
+    if (asked_ms || (err == ESP_OK && status == 200))
+        set_time(&server_until_ms, asked_ms ? now_ms() + asked_ms : 0);
+    if (asked_ms)
+        ESP_LOGW(TAG, "HTTP %d, asked to wait %u s", status, (unsigned)(asked_ms / 1000));
 
     /* Checked first: the client can report an error of its own along with a 401 */
     if (status == 401 || status == 403) {
@@ -158,33 +185,49 @@ static void usage_task(void* arg) {
         bool tapped = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms)) > 0;
         wait_ms = RETRY_MS;
 
-        if (radio_wifi_state() != RADIO_CONNECTED) {
+        if (wifi_state() != RADIO_CONNECTED) {
+            failures = 0;
+            set_time(&backoff_until_ms, 0); /* the next network may do better */
+            continue;
+        }
+        /* While a host is feeding the app it has the token counts too: stay quiet, but look again
+         * soon, to take over when it stops. */
+        bool testing = test_wanted;
+        if (host_active() && !testing) {
             failures = 0;
             continue;
         }
-        /* While a host is feeding the app it has the token counts too: stay quiet. */
-        if (host_active()) {
-            failures = 0;
-            wait_ms = POLL_MS;
-            continue;
-        }
+        unsigned number = token_number;
         if (!settings_get(SETTING_CLAUDE_TOKEN, token, sizeof(token), NULL)) {
-            if (problem != USAGE_NO_TOKEN)
+            if (problem != USAGE_NOT_SET_UP)
                 ESP_LOGW(TAG, "no Claude token on the device; run `dot-host setup`");
-            problem = USAGE_NO_TOKEN;
+            problem = USAGE_NOT_SET_UP;
+            test_wanted = false;
             continue;
         }
         /* Asking again with a rejected token is pointless, unless the user taps to insist. */
-        if (!tapped && strcmp(token, rejected) == 0)
+        if (!tapped && !testing && strcmp(token, rejected) == 0)
             continue;
 
         portENTER_CRITICAL(&limiter_lock);
-        limiter_note_request(&limiter, now_ms());
+        bool held = held_ms() > 0 && !testing; /* a token being set up may be another account's */
+        if (!held)
+            limiter_note_request(&limiter, now_ms());
         portEXIT_CRITICAL(&limiter_lock);
+        if (held)
+            continue;
 
-        switch (fetch(token)) {
+        test_wanted = false;
+        fetch_t result = fetch(token);
+        /* A test asked for meanwhile will give the answer, and a newer token has none yet */
+        if (!test_wanted && number == token_number)
+            token_state = result == FETCH_OK         ? USAGE_TOKEN_OK
+                          : result == FETCH_REJECTED ? USAGE_TOKEN_BAD
+                                                     : USAGE_TOKEN_UNREACHABLE;
+        switch (result) {
             case FETCH_OK:
                 problem = USAGE_OK;
+                set_time(&backoff_until_ms, 0);
                 rejected[0] = '\0';
                 failures = 0;
                 wait_ms = POLL_MS;
@@ -195,7 +238,7 @@ static void usage_task(void* arg) {
                 break;
             case FETCH_FAILED:
                 problem = USAGE_UNREACHABLE;
-                wait_ms = usage_backoff_ms(++failures);
+                set_time(&backoff_until_ms, now_ms() + usage_backoff_ms(++failures));
                 break;
         }
     }
@@ -204,18 +247,40 @@ static void usage_task(void* arg) {
 usage_problem_t usage_standalone_problem(void) {
     if (!task)
         return USAGE_OK;
-    if (radio_wifi_state() != RADIO_CONNECTED)
+    if (!wifi_has_networks())
+        return USAGE_NOT_SET_UP;
+    if (wifi_state() != RADIO_CONNECTED)
         return now_ms() < WIFI_GRACE_MS ? USAGE_OK : USAGE_NO_WIFI;
     return problem;
 }
 
+usage_token_t usage_standalone_token(void) {
+    char token[TOKEN_MAX];
+    if (!settings_get(SETTING_CLAUDE_TOKEN, token, sizeof(token), NULL))
+        return USAGE_TOKEN_NONE;
+    return token_state;
+}
+
+void usage_standalone_token_changed(void) {
+    token_number++;
+    token_state = USAGE_TOKEN_UNTESTED;
+}
+
+void usage_standalone_test_token(void) {
+    if (!task)
+        return;
+    token_state = USAGE_TOKEN_TESTING;
+    test_wanted = true;
+    xTaskNotifyGive(task);
+}
+
 usage_refresh_t usage_standalone_refresh(uint32_t* wait_s) {
-    if (!task || radio_wifi_state() != RADIO_CONNECTED)
+    if (!task || wifi_state() != RADIO_CONNECTED)
         return USAGE_REFRESH_UNAVAILABLE;
 
-    int64_t wait = 0;
     portENTER_CRITICAL(&limiter_lock);
-    bool allowed = limiter_try(&limiter, now_ms(), &wait);
+    int64_t wait = held_ms();
+    bool allowed = wait == 0 && limiter_try(&limiter, now_ms(), &wait);
     portEXIT_CRITICAL(&limiter_lock);
     if (!allowed) {
         *wait_s = (uint32_t)((wait + 999) / 1000);
@@ -235,6 +300,16 @@ void usage_standalone_start(usage_publish_fn publish_fn, usage_host_active_fn ho
 
 usage_problem_t usage_standalone_problem(void) {
     return USAGE_OK;
+}
+
+usage_token_t usage_standalone_token(void) {
+    return USAGE_TOKEN_UNSUPPORTED;
+}
+
+void usage_standalone_token_changed(void) {
+}
+
+void usage_standalone_test_token(void) {
 }
 
 void usage_standalone_start(usage_publish_fn publish_fn, usage_host_active_fn host_active_fn) {
