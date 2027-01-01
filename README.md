@@ -57,10 +57,31 @@ battery level (with a bolt and green text while charging). An icon is green when
 while connecting or advertising, and grey when off.
 
 The host link is still the USB cable. Wi-Fi is used by the `usage` app's
-[standalone mode](firmware/main/apps/usage/README.md#standalone-no-host); Bluetooth LE only connects
-and shows its state for now. Give the device its network over USB with `dot-host setup`, or set a
-default under *Dot: Radios* in menuconfig (Wi-Fi stays off while no name is set). Do not put them in
-`firmware/boards/*.defaults`: those files are committed. Bluetooth advertises as `dot`.
+[standalone mode](firmware/main/apps/usage/README.md#standalone-no-host), which takes over while no
+host is sending usage; Bluetooth LE only connects
+and shows its state for now, advertising as `dot`.
+
+### Wi-Fi (AMOLED)
+
+Plug the device in, then either:
+
+- open [`setup/index.html`](setup/index.html) in Chrome or Edge, with nothing to install. Pick a
+  network the device can see, type its password and paste the Claude token. The page talks to the
+  device over USB and to nothing else;
+- run `dot-host setup --web` for the same page with the networks your computer has saved, which it
+  can join without you typing the password (Linux with NetworkManager); or
+- run `dot-host setup` to do the same in the terminal.
+
+All of them have the device try each network and the token on the spot. The device remembers up to 8 and joins whichever is in
+range, the last used first.
+
+To switch, tap the bottom of the screen, by the status row (touch the screen first if it is hidden) and tap a network. If it
+cannot be joined, the screen says why and the device goes back to one that works. Hold a network,
+then tap it, to forget it.
+
+A new network needs the cable again, so consider adding your phone's hotspot. The device only
+sees 2.4 GHz networks, and cannot use ones with a user name or a sign-in page. Passwords are stored
+unencrypted in its flash.
 
 ## Quick start
 
@@ -89,7 +110,8 @@ The board and its settings come from `firmware/boards/<env>.defaults`, on top of
 cd host
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[<app>]"                    # extras an app needs are in its README
-dot-host --port /dev/ttyACM0                 # all installed apps, or name some: dot-host ci cpu
+dot-host                                     # all installed apps, or name some: dot-host ci cpu
+dot-host install                             # or run the usage app in the background (Linux)
 ```
 
 Only one process can hold the serial port, so close the monitor before starting the host.
@@ -137,17 +159,25 @@ firmware/                    ESP-IDF project
     ├── main.c               startup
     ├── app.c, app.h         app registry, dispatch and the full-screen idle rule
     ├── serial_link.c        framing for the serial protocol
-    ├── settings.c           Wi-Fi and Claude token, kept in flash
-    ├── radio.c              Wi-Fi and Bluetooth LE
+    ├── setup_link.c         the device's half of `dot-host setup`
+    ├── settings.c           the Claude token, kept in flash
+    ├── wifi.c, wifi_nets.h  saved networks: joining, switching and retrying
+    ├── wifi_ui.c            the list of networks
+    ├── radio.c              starts Wi-Fi and Bluetooth LE
     ├── status_ui.c          the status row
     ├── brightness.c         brightness steps on the PWR button
     └── apps/<name>/         <name>.c (data), <name>_ui.c (LVGL screen), README.md
+
+setup/index.html             setup page for the browser (Web Serial), one file
 
 host/                        Python package `dot_host`
 ├── dot_host/cli.py          dot-host entry point and poll loop
 ├── dot_host/runner.py       polls whichever app is on screen
 ├── dot_host/serial_link.py  serial port and command listener
 ├── dot_host/setup.py        `dot-host setup`
+├── dot_host/setup_page.py   `dot-host setup --web`
+├── dot_host/wifi_networks.py  networks this computer knows
+├── dot_host/claude_token.py   makes a token with `claude setup-token`
 ├── dot_host/apps/           one module per app, with its data source
 ├── scripts/                 development helpers
 └── tests/

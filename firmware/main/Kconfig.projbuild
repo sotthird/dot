@@ -30,8 +30,8 @@ menu "Dot: Apps"
             The device asks api.anthropic.com for your 5-hour and 7-day plan utilization over
             Wi-Fi, once a minute. Without a host it shows percentages and reset times, but not
             token counts (those come from transcripts on your computer). While `dot-host usage`
-            is running the host's fuller data is shown instead. Needs a Wi-Fi board. Give the
-            device its Wi-Fi and Claude token once with `dot-host setup`.
+            sends the same over USB, its fuller data is shown instead and the device does not ask. Needs a Wi-Fi board. Give the
+            device its networks and Claude token with `dot-host setup`.
 
 endmenu
 
@@ -43,18 +43,8 @@ menu "Dot: Radios"
     config DOT_WIFI
         bool "Wi-Fi"
         default y
-
-    config DOT_WIFI_SSID
-        string "Network name (SSID)"
-        depends on DOT_WIFI
-        default ""
         help
-            Leave empty to keep Wi-Fi off. Kept in the local, git-ignored sdkconfig.
-
-    config DOT_WIFI_PASSWORD
-        string "Network password"
-        depends on DOT_WIFI
-        default ""
+            Networks are given to the device with `dot-host setup`, not built in.
 
     config DOT_BLUETOOTH
         bool "Bluetooth LE"

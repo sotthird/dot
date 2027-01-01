@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing may be loaded or sent: what is typed here can only go to the device, over USB. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Set up your dot</title>
+<style>
+  :root {
+    --tuft: #e8c547;
+    --field: #fbf0c0;
+    --ink: #1b1622;
+    --soft: #564a26;
+    --leaf: #2c6420;
+    --bad: #97230f;
+    --screen: #000;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--tuft);
+    color: var(--ink);
+    font: 1.0625rem/1.5 ui-rounded, "SF Pro Rounded", "Nunito", "Quicksand", "Segoe UI", system-ui, sans-serif;
+  }
+  main {
+    max-width: 62rem;
+    margin: 0 auto;
+    padding: clamp(1.5rem, 6vw, 5rem) 1.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+    gap: clamp(2rem, 7vw, 6rem);
+    align-items: start;
+  }
+  h1 { font-size: 2.5rem; line-height: 1.1; letter-spacing: -.02em; margin: 0 0 .75rem; text-wrap: balance; }
+  h2 { font-size: 1.375rem; line-height: 1.25; margin: 0 0 .25rem; }
+  p { margin: 0 0 1rem; max-width: 34rem; }
+
+  /* The device */
+  .device { position: sticky; top: 2rem; }
+  .screen {
+    aspect-ratio: 1;
+    border-radius: 19%;
+    background: var(--screen);
+    color: #faf9f5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    text-align: center;
+  }
+  .screen svg { width: 58%; height: auto; }
+  .blocks { display: flex; gap: 4px; margin: 1.1rem 0 .7rem; }
+  .blocks i { width: 8px; height: 13px; border-radius: 3px; background: #2b2b2a; transition: background .3s; }
+  .blocks i.on { background: #9db37f; }
+  #says { min-height: 1.5em; max-width: 100%; overflow-wrap: anywhere; }
+  .open { display: none; }
+  .awake .open { display: inline; }
+  .awake .shut { display: none; }
+
+  /* The steps */
+  ol { list-style: none; margin: 2.25rem 0 0; padding: 0; counter-reset: step; }
+  li.step { counter-increment: step; display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); padding-bottom: 2.25rem; }
+  li.step::before { content: counter(step); font-weight: 700; font-size: 1.375rem; line-height: 1.25; }
+  li.step.done::before { content: "✓"; color: var(--leaf); }
+  li.step[inert] { opacity: .45; }
+
+  label { display: block; font-weight: 600; margin-bottom: .25rem; }
+  .field { margin-bottom: 1rem; max-width: 26rem; }
+  input:not([type=checkbox]) {
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    background: var(--field);
+    border: 2px solid transparent;
+    border-radius: .6rem;
+    padding: .6rem .8rem;
+  }
+  input[aria-invalid=true] { border-color: var(--bad); }
+  .reveal { font-weight: 400; margin-top: .4rem; }
+  .reveal input { accent-color: var(--ink); margin: 0 .4rem 0 0; }
+  button {
+    font: inherit;
+    font-weight: 700;
+    color: #faf9f5;
+    background: var(--ink);
+    border: 0;
+    border-radius: 2rem;
+    padding: .7rem 1.5rem;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .55; cursor: progress; }
+  button.plain { background: none; color: inherit; padding: .3rem 0; text-decoration: underline; text-underline-offset: .2em; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .said { margin: 1rem 0 0; font-weight: 600; }
+  .said:empty { display: none; }
+  .said.good { color: var(--leaf); }
+  .said.bad { color: var(--bad); }
+  .networks { margin: 0 0 .75rem; padding: 0; list-style: none; max-width: 26rem; }
+  .networks button {
+    display: flex; justify-content: space-between; gap: 1rem; width: 100%;
+    padding: .55rem .8rem; margin-bottom: .3rem; border-radius: .6rem;
+    background: var(--field); color: inherit; font-weight: 600; text-align: left;
+  }
+  .networks button:hover:enabled, .networks button[aria-pressed=true] { background: #fff9e0; }
+  .networks button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+  .networks .name { overflow-wrap: anywhere; min-width: 0; }
+  .networks .note { font-weight: 400; color: var(--soft); flex: none; }
+  .more { display: flex; gap: 1.5rem; margin-bottom: 1rem; }
+  code { font-size: .95em; background: var(--field); border-radius: .3rem; padding: .1rem .35rem; }
+  .quiet { color: var(--soft); }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 46rem) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .device { position: static; width: min(15rem, 70%); }
+    h1 { font-size: 2rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="device">
+    <div class="screen" id="screen">
+      <svg viewBox="0 0 200 150" aria-hidden="true" shape-rendering="crispEdges">
+        <path fill="#6cb54a" d="M52 12h40v20H52zM112 0h40v20h-40zM92 26h20v20H92z"/>
+        <path fill="#e8c547" d="M24 46h154v17h22v70h-24v17H22v-17H0V63h24z"/>
+        <g class="open">
+          <path fill="#1b1622" d="M46 81h20v40H46zM126 81h20v40h-20z"/>
+          <path fill="#fff" d="M49 85h7v7h-7zM129 85h7v7h-7z"/>
+        </g>
+        <path class="shut" fill="#1b1622" d="M43 105h26v7H43zM123 105h26v7h-26z"/>
+      </svg>
+      <div class="blocks" id="blocks" aria-hidden="true"></div>
+      <div id="says" role="status">Asleep</div>
+    </div>
+  </div>
+
+  <div>
+    <h1>Set up your dot</h1>
+    <p>Give it Wi-Fi and a Claude token, and it shows your usage without a computer.</p>
+    <p class="quiet">What you type goes straight to the device over USB. This page cannot send it anywhere else.</p>
+
+    <ol>
+      <li class="step" id="step-connect">
+        <div>
+          <h2>Plug it in</h2>
+          <p>Use a USB cable that carries data, then choose the device from the list your browser shows.</p>
+          <button id="connect">Connect</button>
+          <button class="plain" id="disconnect" hidden>Disconnect</button>
+          <p class="said" id="connect-said" role="alert"></p>
+        </div>
+      </li>
+
+      <li class="step" id="step-wifi" inert>
+        <div>
+          <h2>Join Wi-Fi</h2>
+          <p>The device only sees 2.4 GHz networks. It remembers up to 8, so add your phone's hotspot too if you travel with it.</p>
+          <ul class="networks" id="networks"></ul>
+          <div class="more" id="more">
+            <button class="plain" id="again">Look again</button>
+            <button class="plain" id="other">Another network</button>
+          </div>
+          <form id="wifi" hidden>
+            <div class="field">
+              <label for="ssid">Network name</label>
+              <input id="ssid" required autocomplete="off" autocapitalize="off" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="password">Password</label>
+              <input id="password" type="password" autocomplete="off" aria-describedby="password-note">
+              <label class="reveal"><input type="checkbox" id="reveal">Show password</label>
+              <span class="quiet" id="password-note">Leave it empty for an open network.</span>
+            </div>
+            <button>Join network</button>
+          </form>
+          <p class="said" id="wifi-said" role="status"></p>
+        </div>
+      </li>
+
+      <li class="step" id="step-token" inert>
+        <div>
+          <h2>Add your Claude token</h2>
+          <form id="token-form">
+            <p>On a computer with Claude Code, run <code>claude setup-token</code> in a terminal. Sign in, then paste the token it prints.</p>
+            <div class="field">
+              <label for="token">Token</label>
+              <input id="token" type="password" required autocomplete="off" placeholder="sk-ant-oat01-…">
+            </div>
+            <button>Save token</button>
+          </form>
+          <p class="said" id="token-said" role="status"></p>
+          <button class="plain" id="replace" hidden>Use a different token</button>
+        </div>
+      </li>
+    </ol>
+    <p id="finished" role="status" hidden><strong>All set. You can unplug it.</strong> To switch networks later, tap the icons at the bottom of its screen.</p>
+  </div>
+</main>
+
+<!-- Filled in by `dot-host setup --web` with the networks this computer has saved. -->
+<script type="application/json" id="computer">null</script>
+
+<script id="protocol">
+"use strict";
+/* The computer's half of the setup protocol. The device's half, which describes the lines, is
+ * firmware/main/setup_link.c; host/dot_host/setup.py speaks the same. No page code in here:
+ * host/tests/test_web_setup.py runs it by itself. */
+const MAX_SSID = 32, MAX_PASSWORD = 64, MAX_TOKEN = 199; // bytes
+const utf8 = (text) => new TextEncoder().encode(text);
+const toHex = (text) => Array.from(utf8(text), (b) => b.toString(16).padStart(2, "0")).join("");
+function fromHex(hex) {
+  if (!/^([0-9a-f]{2})*$/.test(hex)) return null;
+  return new TextDecoder().decode(Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16)));
+}
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+class SetupError extends Error {}
+const GONE = "The device was unplugged. Connect again.";
+const SILENT = "The device stopped answering. Unplug it, plug it in and connect again.";
+
+/* The token in what was pasted: maybe wrapped over lines by the terminal, or with words around it. */
+function findToken(pasted) {
+  const find = (text) => text.match(/sk-ant-oat01-[\w-]+/)?.[0] ?? "";
+  const whole = find(pasted);
+  const token = whole.length >= 80 ? whole : find(pasted.replace(/\s+/g, ""));
+  if (token.length >= 80) return token;
+  if (token) throw new SetupError("The token looks cut off. Copy all of it, up to the end.");
+  if (/sk-ant-api/.test(pasted))
+    throw new SetupError("That is an API key. The device needs the token that “claude setup-token” prints.");
+  throw new SetupError("That is not the token. It starts with sk-ant-oat01-.");
+}
+
+function checkPassword(password) {
+  const size = utf8(password).length;
+  if (size && size < 8) throw new SetupError("Wi-Fi passwords have at least 8 characters.");
+  if (size > MAX_PASSWORD || (size === MAX_PASSWORD && !/^[0-9a-f]{64}$/i.test(password)))
+    throw new SetupError("That password is too long for Wi-Fi.");
+}
+
+class Device {
+  /* `write` sends a string; call receive() with whatever text arrives. */
+  constructor(write, times = {}) {
+    this.write = write;
+    this.times = { reply: 2500, ready: 15000, join: 60000, token: 60000, scan: 25000, poll: 500, hello: 1000, ...times };
+    this.buffer = "";
+    this.waiting = null;
+    this.turn = Promise.resolve();
+  }
+
+  receive(text) {
+    this.buffer += text;
+    const lines = this.buffer.split(/[\r\n]+/);
+    this.buffer = lines.pop().slice(-4096);
+    for (const line of lines) {
+      /* The device's log shares the wire and can run into the start of an answer */
+      const at = line.search(/(CFG|APP):/);
+      if (at >= 0) this.waiting?.look(line.slice(at).trim());
+    }
+  }
+
+  /* The device went away: whatever is waiting for it fails now, not when its time is up. */
+  lost() {
+    this.gone = true;
+    this.waiting?.fail(new SetupError(GONE));
+  }
+
+  /* Send a line, then wait for one that `pick` makes something of. null when time is up. One at a
+   * time, so that no answer is taken for another's. */
+  ask(line, pick, ms) {
+    const mine = this.turn.then(() => new Promise((resolve, reject) => {
+      if (this.gone) throw new SetupError(GONE);
+      const timer = setTimeout(() => end(resolve, null), ms);
+      const end = (settle, value) => {
+        clearTimeout(timer);
+        this.waiting = null;
+        settle(value);
+      };
+      this.waiting = {
+        fail: (error) => end(reject, error),
+        look: (got) => { const found = pick(got); if (found !== undefined) end(resolve, found); },
+      };
+      /* Not waited for: a device that has stopped reading would hold it up for ever */
+      this.write(line + "\n").catch(() => this.lost());
+    }));
+    this.turn = mine.catch(() => {});
+    return mine;
+  }
+
+  /* Ask up to three times: a lost or garbled answer is no reason to give up, and asking for the
+   * same thing twice does no harm. */
+  async insist(line, makePick, ms = this.times.reply) {
+    for (let tries = 0; tries < 3; tries++) {
+      const found = await this.ask(line, makePick(), ms);
+      if (found !== null) return found;
+    }
+    throw new SetupError(SILENT);
+  }
+
+  /* Connecting can restart the device, so say HELLO until the firmware answers. */
+  async ready() {
+    const end = Date.now() + this.times.ready;
+    while (Date.now() < end)
+      if (await this.ask("HELLO", (l) => l.startsWith("APP:") || undefined, this.times.hello)) return;
+    throw new SetupError("The device is not answering. Check that it runs the dot firmware, then connect again.");
+  }
+
+  async send(key, ...values) {
+    const line = ["CFG:" + key, ...values].join("|");
+    if (/[\x00-\x1f]/.test(line)) throw new SetupError("That has a line break or control character in it.");
+    return this.insist(line, () => (l) => (l === "CFG:OK" ? true : l === "CFG:ERR" ? false : undefined));
+  }
+
+  async status() {
+    const pick = (l) => {
+      if (l === "CFG:ERR") return "old";
+      const f = l.split("|");
+      if (f[0] !== "CFG:STATUS" || f.length !== 6) return undefined;
+      const [ssid, failSsid] = [fromHex(f[2]), fromHex(f[4])];
+      if (ssid === null || failSsid === null) return undefined;
+      return { wifi: f[1], ssid, fail: f[3], failSsid, token: f[5] };
+    };
+    const s = await this.insist("CFG:STATUS", () => pick);
+    if (s === "old") throw new SetupError("The device runs older firmware. Update it first.");
+    return s;
+  }
+
+  async until(done, ms) {
+    const end = Date.now() + ms;
+    for (;;) {
+      const s = await this.status();
+      if (done(s) || Date.now() >= end) return s;
+      await sleep(this.times.poll);
+    }
+  }
+
+  async addNetwork(ssid, password) {
+    if (utf8(ssid).length > MAX_SSID) throw new SetupError("That network name is too long.");
+    checkPassword(password);
+    if (!(await this.send("wifi_add", toHex(ssid), toHex(password))))
+      throw new SetupError("The device could not save it. It holds 8 networks: tap the icons at the bottom of its screen and hold one to forget it.");
+  }
+
+  /* Switch to a saved network: "none" if it worked, else password, not_found or other. */
+  async join(ssid) {
+    if (!(await this.send("wifi_join", toHex(ssid)))) return "other";
+    const joined = (s) => s.wifi === "connected" && s.ssid === ssid;
+    const failed = (s) => s.fail !== "none" && s.failSsid === ssid;
+    const s = await this.until((now) => joined(now) || failed(now), this.times.join);
+    return joined(s) ? "none" : failed(s) ? s.fail : "other";
+  }
+
+  /* Networks in range or saved, as { ssid, rssi, kind, saved }; an rssi of 0 is one not seen. null
+   * if the device cannot tell. */
+  async nearby() {
+    if (!(await this.send("wifi_scan"))) return null;
+    const end = Date.now() + this.times.scan;
+    while (Date.now() < end) {
+      const found = await this.insist("CFG:NEARBY", () => {
+        const nets = new Map();
+        return (l) => {
+          if (l === "CFG:ERR") return "unknown";
+          if (l === "CFG:NEARBY|busy") return "busy";
+          const f = l.split("|");
+          const ssid = f[0] === "CFG:NET" && f.length === 5 ? fromHex(f[1]) : null;
+          if (ssid) nets.set(ssid, { ssid, rssi: Number(f[2]) || 0, kind: f[3], saved: f[4] === "1" });
+          /* Fewer than it says: a line was garbled, so let it time out and be asked again */
+          if (f[0] === "CFG:NEARBY" && Number(f[1]) === nets.size) return [...nets.values()];
+          return undefined;
+        };
+      });
+      if (found === "unknown") return null;
+      if (found !== "busy") return found;
+      await sleep(this.times.poll);
+    }
+    return null;
+  }
+
+  async saveToken(token) {
+    if (utf8(token).length > MAX_TOKEN) throw new SetupError("That is too long to be a token.");
+    if (!(await this.send("claude_tok", token))) throw new SetupError("The device could not save the token.");
+  }
+
+  async testToken() {
+    await this.send("token_test");
+    return (await this.until((s) => s.token !== "testing", this.times.token)).token;
+  }
+}
+</script>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const USB = { usbVendorId: 0x303a, usbProductId: 0x1001 }; // the ESP32-S3's own USB port
+const CLOSED = "The browser could not open the device. Close dot-host, other tabs with this page, and anything else using it, then try again.";
+const computer = JSON.parse($("computer").textContent); // null without dot-host
+let device = null;
+let link = null;      // the open port: { port, close }
+let online = "";      // the network the device is on
+let tokenState = "";  // as in CFG:STATUS
+let nearby = null;    // from Device.nearby()
+
+for (let i = 0; i < 18; i++) $("blocks").append(document.createElement("i"));
+
+function say(id, text, kind = "") {
+  $(id).textContent = text;
+  $(id).className = "said " + kind;
+}
+
+function stepsDone() {
+  const token = tokenState === "ok" || tokenState === "unsupported";
+  return [!!device, !!device && !!online, !!device && token];
+}
+
+function draw(doing = "") {
+  const steps = stepsDone();
+  $("screen").classList.toggle("awake", !!device);
+  $("says").textContent = doing || (!device ? "Asleep" : online ? "On " + online : "No Wi-Fi yet");
+  const filled = steps.filter(Boolean).length * 6;
+  [...$("blocks").children].forEach((block, i) => block.classList.toggle("on", i < filled));
+  ["step-connect", "step-wifi", "step-token"].forEach((id, i) => $(id).classList.toggle("done", steps[i]));
+  $("step-wifi").inert = $("step-token").inert = !device;
+  $("connect").hidden = !!device;
+  $("disconnect").hidden = !device;
+  $("step-token").hidden = tokenState === "unsupported";
+  $("token-form").hidden = steps[2];
+  $("replace").hidden = tokenState !== "ok";
+  $("finished").hidden = !steps.every(Boolean) || !!doing;
+}
+
+/* One job at a time, with every button off, and what went wrong shown next to it. */
+let working = false;
+async function busy(saidId, job) {
+  if (working) return;
+  working = true;
+  document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  try {
+    await job();
+  } catch (e) {
+    if (!(e instanceof SetupError)) console.error(e);
+    const text = e instanceof SetupError ? e.message : "Something went wrong. Reload this page and connect again.";
+    if (device?.gone) await hangUp(GONE); // sending failed, though the port may still look open
+    else say(device ? saidId : "connect-said", text, "bad");
+  } finally {
+    working = false;
+    draw();
+    drawNetworks();
+    document.querySelectorAll("button").forEach((b) => (b.disabled = b.dataset.off === "1"));
+  }
+}
+
+/* ---- The USB port ---- */
+
+async function hangUp(message = "", kind = "bad") {
+  const old = link;
+  link = null;
+  device?.lost();
+  device = null;
+  online = tokenState = "";
+  nearby = null;
+  $("wifi").reset();
+  $("token").value = "";
+  $("password").type = "password";
+  pick(null);
+  say("wifi-said", "");
+  say("token-said", "");
+  if (message) say("connect-said", message, kind);
+  draw();
+  await old?.close();
+}
+
+async function openPort(port) {
+  try {
+    await port.open({ baudRate: 115200, bufferSize: 4096 });
+  } catch (e) {
+    console.warn(e);
+    const linux = /Linux/.test(navigator.userAgent)
+      ? " On Linux you may need permission: run “sudo usermod -aG dialout $USER”, then log out and in." : "";
+    throw new SetupError(CLOSED + linux);
+  }
+  await port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {});
+
+  const writer = port.writable.getWriter();
+  writer.closed.catch(() => {}); // a failed write is noticed where it happens
+  const talk = new Device((text) => writer.write(utf8(text)));
+  let reader = null;
+  let closing = false;
+  const reading = (async () => {
+    /* A glitch on the line ends the stream but not the port, which then offers a new one */
+    while (port.readable && !closing) {
+      const decoder = new TextDecoder();
+      reader = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          talk.receive(decoder.decode(value, { stream: true }));
+        }
+      } catch (e) {
+        console.warn(e);
+      } finally {
+        reader.releaseLock();
+      }
+      await sleep(20);
+    }
+  })();
+  const mine = {
+    port,
+    /* A port only closes once nothing holds its streams, and must close to be opened again */
+    async close() {
+      closing = true;
+      await reader?.cancel().catch(() => {});
+      await reading.catch(() => {});
+      writer.abort().catch(() => {});
+      writer.releaseLock();
+      await port.close().catch(() => {});
+    },
+  };
+  link = mine;
+  reading.finally(() => {
+    talk.lost();
+    if (link !== mine || !device) return; // while connecting, the job itself reports it
+    if (stepsDone().every(Boolean)) hangUp("Unplugged. The device is all set.", "good");
+    else hangUp(GONE);
+  });
+  return talk;
+}
+
+/* Opening the port can restart the device, which may drop off USB for a moment. */
+async function reach(port) {
+  for (let last = false; ; last = true) {
+    try {
+      const talk = await openPort(port);
+      await talk.ready();
+      return talk;
+    } catch (e) {
+      await hangUp();
+      if (last || e.message !== GONE) throw e;
+      await sleep(2000);
+      port = (await navigator.serial.getPorts()).find((p) => {
+        const info = p.getInfo();
+        return info.usbVendorId === USB.usbVendorId && info.usbProductId === USB.usbProductId;
+      }) ?? port;
+    }
+  }
+}
+
+$("connect").addEventListener("click", () => busy("connect-said", async () => {
+  say("connect-said", "");
+  let port;
+  try {
+    port = await navigator.serial.requestPort({ filters: [USB] });
+  } catch (e) {
+    if (e.name !== "NotFoundError") throw new SetupError("The browser does not let this page use USB devices. Check its site settings.");
+    throw new SetupError("No device chosen. If the list was empty, try another cable: some only charge.");
+  }
+  draw("Waking up");
+  const talk = await reach(port);
+  try {
+    let s = await talk.status();
+    if (s.wifi === "unsupported") throw new SetupError("This device has no Wi-Fi in its firmware, so there is nothing to set up.");
+    /* It may have just restarted: a saved network takes a few seconds to join. “off” for longer
+     * than a start takes means that none is saved. */
+    draw("Looking for Wi-Fi");
+    let offSince = Date.now();
+    s = await talk.until((now) => {
+      if (now.wifi !== "off") offSince = Date.now();
+      return now.wifi === "connected" || Date.now() - offSince > 4000;
+    }, 20000);
+    device = talk;
+    take(s);
+  } catch (e) {
+    await hangUp();
+    throw e;
+  }
+  draw("Looking around");
+  nearby = await talk.nearby();
+  pick(null);
+  await checkToken();
+}));
+
+/* Until then nothing else, such as dot-host, can use the device. */
+$("disconnect").addEventListener("click", () => busy("connect-said", () => hangUp("Disconnected.", "")));
+
+function take(s) {
+  online = s.wifi === "connected" ? s.ssid : "";
+  tokenState = s.token;
+}
+
+/* ---- Wi-Fi ---- */
+
+const saved = (ssid) => nearby?.some((n) => n.ssid === ssid && n.saved);
+
+/* What to offer: networks in range, then those only the device or this computer remembers. */
+function choices() {
+  const all = new Map((nearby ?? []).map((n) => [n.ssid, { ...n }]));
+  for (const mine of computer ?? []) {
+    const net = all.get(mine.ssid) ?? { ssid: mine.ssid, rssi: 0, kind: mine.secured ? "personal" : "open", saved: false };
+    all.set(mine.ssid, { ...net, id: mine.id });
+  }
+  const rank = (n) => (n.ssid === online ? 0 : n.kind === "unusable" ? 5 : !n.rssi ? 4 : n.saved ? 1 : n.id ? 2 : 3);
+  return [...all.values()].sort((a, b) => rank(a) - rank(b) || b.rssi - a.rssi);
+}
+
+function noteFor(n) {
+  if (n.ssid === online) return "in use";
+  if (n.kind === "unusable") return "not supported";
+  if (n.saved) return n.rssi ? "saved" : "saved, not in range";
+  if (n.id) return n.rssi ? "password on this computer" : "on this computer, not in range";
+  return n.kind === "open" ? "open" : n.rssi > -60 ? "strong" : n.rssi > -75 ? "fair" : "weak";
+}
+
+let picked = null;
+function drawNetworks() {
+  $("networks").replaceChildren(...choices().map((n) => {
+    const button = document.createElement("button");
+    const name = document.createElement("span"), note = document.createElement("span");
+    name.className = "name";
+    note.className = "note";
+    name.textContent = n.ssid;
+    note.textContent = noteFor(n);
+    button.append(name, note);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(picked === n.ssid));
+    button.dataset.off = n.kind === "unusable" || n.ssid === online ? "1" : "";
+    button.disabled = working || button.dataset.off === "1";
+    button.addEventListener("click", () => choose(n));
+    const item = document.createElement("li");
+    item.append(button);
+    return item;
+  }));
+}
+
+/* Show the form for `ssid`: "" to type a name, null for no form unless there is no list. */
+function pick(ssid) {
+  const listed = choices().length > 0;
+  picked = ssid;
+  $("wifi").hidden = ssid === null && listed;
+  $("other").hidden = !$("wifi").hidden && !ssid;
+  $("ssid").parentElement.hidden = !!ssid; // a chosen name is in the list above already
+  $("ssid").value = ssid ?? "";
+  $("password").value = "";
+  $("password").removeAttribute("aria-invalid");
+  drawNetworks();
+}
+
+function askPassword(ssid) {
+  pick(ssid);
+  $("password").focus();
+}
+
+function choose(n) {
+  if (n.saved) return busy("wifi-said", () => join(n.ssid, null));
+  if (n.id) return busy("wifi-said", async () => {
+    let password = "";
+    if (computer.find((c) => c.id === n.id).secured) {
+      say("wifi-said", "Asking this computer for the password. It may want your permission…");
+      password = await computerPassword(n.id);
+      if (!password) {
+        askPassword(n.ssid);
+        say("wifi-said", "This computer did not give the password. Type it here.");
+        return;
+      }
+    }
+    await join(n.ssid, password, n.rssi !== 0);
+  });
+  if (n.kind === "open") return busy("wifi-said", () => join(n.ssid, ""));
+  say("wifi-said", "");
+  askPassword(n.ssid);
+}
+
+/* Only with `dot-host setup --web`, which serves this page and answers it. */
+async function computerPassword(id) {
+  try {
+    const reply = await fetch("password", { method: "POST", body: id, signal: AbortSignal.timeout(70000) });
+    return reply.ok ? await reply.text() : "";
+  } catch {
+    return "";
+  }
+}
+
+const JOIN_SAYS = {
+  password: (n) => `Wrong password for ${n}. Type it again.`,
+  not_found: (n) => `${n} is saved, but the device cannot see it. Check the name, and that it is a 2.4 GHz network.`,
+  other: (n) => `${n} is saved, but the device could not connect to it. Move it closer, or try again.`,
+};
+
+/* `password` is null for a network the device has already. One out of range is only saved. */
+async function join(ssid, password, inRange = true) {
+  const talk = device;
+  if (password !== null) {
+    await talk.addNetwork(ssid, password);
+    nearby ??= [];
+    const known = nearby.find((n) => n.ssid === ssid);
+    if (known) known.saved = true;
+    else nearby.push({ ssid, rssi: 0, kind: password ? "personal" : "open", saved: true });
+  }
+  if (!inRange) {
+    say("wifi-said", `${ssid} is saved. The device joins it when it is in range.`, "good");
+    return;
+  }
+  say("wifi-said", `Joining ${ssid}…`);
+  draw("Joining " + ssid);
+  const wasOnline = online;
+  const result = await talk.join(ssid);
+  let s = await talk.status();
+  if (result !== "none" && s.wifi !== "connected" && wasOnline) {
+    say("wifi-said", `That did not work. Going back to ${wasOnline}…`);
+    s = await talk.until((now) => now.wifi === "connected", 40000);
+  }
+  online = s.wifi === "connected" ? s.ssid : "";
+
+  if (result === "password") {
+    askPassword(ssid);
+    $("password").setAttribute("aria-invalid", "true");
+  } else {
+    pick(null);
+  }
+  if (result === "none") say("wifi-said", `Connected to ${ssid}. Add another, or carry on.`, "good");
+  else say("wifi-said", (JOIN_SAYS[result] ?? JOIN_SAYS.other)(ssid), "bad");
+  if (online && tokenState !== "ok") await checkToken();
+}
+
+$("wifi").addEventListener("submit", (event) => {
+  event.preventDefault();
+  busy("wifi-said", async () => {
+    const ssid = $("ssid").value;
+    if (!ssid) throw new SetupError("Type the name of the network.");
+    $("password").removeAttribute("aria-invalid");
+    await join(ssid, $("password").value);
+  });
+});
+
+$("again").addEventListener("click", () => busy("wifi-said", async () => {
+  say("wifi-said", "Looking for networks…");
+  draw("Looking around");
+  nearby = (await device.nearby()) ?? nearby;
+  pick(null);
+  say("wifi-said", nearby?.some((n) => n.rssi) ? "" : "The device sees no networks. Move it closer to your router and look again.");
+}));
+
+$("other").addEventListener("click", () => {
+  say("wifi-said", "");
+  pick("");
+  $("ssid").focus();
+});
+
+$("reveal").addEventListener("change", (e) => ($("password").type = e.target.checked ? "text" : "password"));
+
+/* ---- The token ---- */
+
+const TOKEN_SAYS = {
+  ok: ["The token saved on the device works.", "good"],
+  rejected: ["Claude did not accept the token on the device. Make a new one and paste it here.", "bad"],
+  unreachable: ["Saved, but the device could not reach Claude to check it. It keeps trying by itself.", ""],
+};
+
+async function checkToken() {
+  if (tokenState === "unsupported" || tokenState === "none") return;
+  if (!online) {
+    say("token-said", "There is a token on the device. It is checked once the device is on Wi-Fi.");
+    return;
+  }
+  say("token-said", "Checking the token on the device…");
+  draw("Asking Claude");
+  tokenState = await device.testToken();
+  say("token-said", ...(TOKEN_SAYS[tokenState] ?? ["The device did not finish checking. Try again.", "bad"]));
+}
+
+$("token-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  busy("token-said", async () => {
+    await device.saveToken(findToken($("token").value));
+    $("token").value = "";
+    tokenState = "untested";
+    await checkToken();
+  });
+});
+
+$("replace").addEventListener("click", () => {
+  tokenState = "none";
+  say("token-said", "The current token stays until you save another.");
+  draw();
+  $("token").focus();
+});
+
+if (!("serial" in navigator)) {
+  $("connect").hidden = true;
+  say("connect-said", "This browser cannot talk to USB devices. Open this page in Chrome or Edge on a computer.", "bad");
+} else {
+  draw();
+}
+</script>
+</body>
+</html>

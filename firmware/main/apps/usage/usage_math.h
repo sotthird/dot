@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Pure arithmetic behind the meter, kept apart so it can be checked off the device. */
@@ -26,6 +27,12 @@ static inline int usage_minutes_left(int reset_min, int age_min) {
  * The shift keeps the change of number away from the round times windows tend to reset at. */
 static inline long usage_week_number(long reset_7d) {
     return reset_7d > 0 ? (reset_7d + 1000) / (7 * 24 * 3600L) : -1;
+}
+
+/* Whether a reading holds the real plan utilization. A host that cannot get at it sends -1, or
+ * percentages of budgets set by hand, which come without reset times. */
+static inline bool usage_is_plan(int pct_5h, int pct_7d, int reset_5h, int reset_7d) {
+    return pct_5h >= 0 && pct_7d >= 0 && (reset_5h >= 0 || reset_7d >= 0);
 }
 
 #define USAGE_STALE_MIN 4          /* a reading this old has missed several updates */

@@ -14,11 +14,11 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "radio.h"
 #include "sdkconfig.h"
 #include "settings.h"
 #include "usage_limiter.h"
 #include "usage_math.h"
+#include "wifi.h"
 
 #if CONFIG_DOT_USAGE_STANDALONE
 
@@ -45,6 +45,8 @@ static usage_publish_fn publish;
 static usage_host_active_fn host_active;
 static TaskHandle_t task;
 static volatile usage_problem_t problem;
+static volatile usage_token_t token_state = USAGE_TOKEN_UNTESTED;
+static volatile bool test_wanted;
 static limiter_t limiter;
 static portMUX_TYPE limiter_lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -158,31 +160,40 @@ static void usage_task(void* arg) {
         bool tapped = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms)) > 0;
         wait_ms = RETRY_MS;
 
-        if (radio_wifi_state() != RADIO_CONNECTED) {
+        if (wifi_state() != RADIO_CONNECTED) {
             failures = 0;
             continue;
         }
-        /* While a host is feeding the app it has the token counts too: stay quiet. */
-        if (host_active()) {
+        /* While a host is feeding the app it has the token counts too: stay quiet, but look again
+         * soon, to take over when it stops. */
+        bool testing = test_wanted;
+        if (host_active() && !testing) {
             failures = 0;
-            wait_ms = POLL_MS;
             continue;
         }
         if (!settings_get(SETTING_CLAUDE_TOKEN, token, sizeof(token), NULL)) {
-            if (problem != USAGE_NO_TOKEN)
+            if (problem != USAGE_NOT_SET_UP)
                 ESP_LOGW(TAG, "no Claude token on the device; run `dot-host setup`");
-            problem = USAGE_NO_TOKEN;
+            problem = USAGE_NOT_SET_UP;
+            test_wanted = false;
             continue;
         }
         /* Asking again with a rejected token is pointless, unless the user taps to insist. */
-        if (!tapped && strcmp(token, rejected) == 0)
+        if (!tapped && !testing && strcmp(token, rejected) == 0)
             continue;
 
         portENTER_CRITICAL(&limiter_lock);
         limiter_note_request(&limiter, now_ms());
         portEXIT_CRITICAL(&limiter_lock);
 
-        switch (fetch(token)) {
+        test_wanted = false;
+        fetch_t result = fetch(token);
+        /* A test asked for meanwhile may be about a newer token: leave the answer to it */
+        if (!test_wanted)
+            token_state = result == FETCH_OK         ? USAGE_TOKEN_OK
+                          : result == FETCH_REJECTED ? USAGE_TOKEN_BAD
+                                                     : USAGE_TOKEN_UNREACHABLE;
+        switch (result) {
             case FETCH_OK:
                 problem = USAGE_OK;
                 rejected[0] = '\0';
@@ -204,13 +215,30 @@ static void usage_task(void* arg) {
 usage_problem_t usage_standalone_problem(void) {
     if (!task)
         return USAGE_OK;
-    if (radio_wifi_state() != RADIO_CONNECTED)
+    if (!wifi_has_networks())
+        return USAGE_NOT_SET_UP;
+    if (wifi_state() != RADIO_CONNECTED)
         return now_ms() < WIFI_GRACE_MS ? USAGE_OK : USAGE_NO_WIFI;
     return problem;
 }
 
+usage_token_t usage_standalone_token(void) {
+    char token[TOKEN_MAX];
+    if (!settings_get(SETTING_CLAUDE_TOKEN, token, sizeof(token), NULL))
+        return USAGE_TOKEN_NONE;
+    return token_state;
+}
+
+void usage_standalone_test_token(void) {
+    if (!task)
+        return;
+    token_state = USAGE_TOKEN_TESTING;
+    test_wanted = true;
+    xTaskNotifyGive(task);
+}
+
 usage_refresh_t usage_standalone_refresh(uint32_t* wait_s) {
-    if (!task || radio_wifi_state() != RADIO_CONNECTED)
+    if (!task || wifi_state() != RADIO_CONNECTED)
         return USAGE_REFRESH_UNAVAILABLE;
 
     int64_t wait = 0;
@@ -235,6 +263,13 @@ void usage_standalone_start(usage_publish_fn publish_fn, usage_host_active_fn ho
 
 usage_problem_t usage_standalone_problem(void) {
     return USAGE_OK;
+}
+
+usage_token_t usage_standalone_token(void) {
+    return USAGE_TOKEN_UNSUPPORTED;
+}
+
+void usage_standalone_test_token(void) {
 }
 
 void usage_standalone_start(usage_publish_fn publish_fn, usage_host_active_fn host_active_fn) {

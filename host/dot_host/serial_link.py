@@ -11,14 +11,29 @@ import threading
 from collections.abc import Callable
 
 import serial
+from serial.tools import list_ports
+
+USB_ID = (0x303A, 0x1001)  # the ESP32-S3's built-in USB serial port
+WRITE_TIMEOUT = 10  # seconds; a device that takes nothing for this long is gone
+
+
+def device_ports() -> list[str]:
+    return [p.device for p in list_ports.comports() if (p.vid, p.pid) == USB_ID]
+
+
+def release_reset(ser: serial.Serial) -> None:
+    """Opening the port raises both lines. RTS has to go first: RTS without DTR resets the board."""
+    ser.rts = False
+    ser.dtr = False
 
 
 class SerialLink:
     def __init__(self, port: str, baud: int):
-        self._ser = serial.Serial(port, baud, timeout=1)
-        # Opening the port must not reset the board
-        self._ser.dtr = False
-        self._ser.rts = False
+        self._ser = serial.Serial(
+            port, baud, timeout=1, write_timeout=WRITE_TIMEOUT, exclusive=True
+        )
+        self.lost = threading.Event()  # set once the device is unplugged
+        release_reset(self._ser)
 
     def send(self, data: str | bytes) -> None:
         self._ser.write(data.encode() if isinstance(data, str) else data)
@@ -33,7 +48,8 @@ class SerialLink:
             while True:
                 try:
                     chunk = self._ser.read(64)
-                except (serial.SerialException, OSError):
+                except (serial.SerialException, OSError, TypeError):  # TypeError: closed meanwhile
+                    self.lost.set()
                     return
                 if not chunk:
                     continue

@@ -7,8 +7,11 @@
 #include "driver/usb_serial_jtag.h"
 #include "lvgl.h"
 #include "radio.h"
+#include "wifi.h"
+#include "wifi_ui.h"
 
 #define POLL_MS 1000
+#define TAP_HEIGHT 100 /* about 8 mm: the icons alone are far too small to hit */
 #define LOW_PERCENT 15
 
 #define COLOR_OFF 0x505050
@@ -17,6 +20,7 @@
 #define COLOR_NORMAL 0xB0B0B0
 #define COLOR_LOW 0xE74C3C
 
+static lv_obj_t* tap_strip;
 static lv_obj_t* usb_icon;
 static lv_obj_t* wifi_icon;
 static lv_obj_t* ble_icon;
@@ -74,6 +78,11 @@ static void fade_cb(void* var, int32_t v) {
 void status_ui_set_hidden(bool hidden, uint32_t ms, uint32_t delay_ms) {
     if (!items[0].obj)
         return; /* no status row on this board */
+    /* While it is hidden a tap there is for the app, or only wakes the screen */
+    if (hidden)
+        lv_obj_remove_flag(tap_strip, LV_OBJ_FLAG_CLICKABLE);
+    else
+        lv_obj_add_flag(tap_strip, LV_OBJ_FLAG_CLICKABLE);
     lv_anim_delete(&fade, fade_cb);
     if (ms == 0) {
         fade = -1; /* force the repaint */
@@ -112,7 +121,7 @@ static void wake_on_change(void) {
     bool charging, usb_power;
     if (board_battery_read(&percent, &charging, &usb_power))
         power = usb_power; /* a failed read is not a change */
-    int now = usb_serial_jtag_is_connected() | (radio_wifi_state() == RADIO_CONNECTED) << 1 |
+    int now = usb_serial_jtag_is_connected() | (wifi_state() == RADIO_CONNECTED) << 1 |
               (radio_ble_state() == RADIO_CONNECTED) << 2 | power << 3;
     if (last >= 0 && now != last)
         app_wake();
@@ -122,7 +131,7 @@ static void wake_on_change(void) {
 static void poll_cb(lv_timer_t* timer) {
     wake_on_change();
     set_color(usb_icon, usb_serial_jtag_is_connected() ? COLOR_OK : COLOR_OFF);
-    set_color(wifi_icon, radio_color(radio_wifi_state()));
+    set_color(wifi_icon, radio_color(wifi_state()));
     set_color(ble_icon, radio_color(radio_ble_state()));
 
     int percent;
@@ -142,8 +151,19 @@ static void poll_cb(lv_timer_t* timer) {
     lv_obj_remove_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
 }
 
+static void tapped_cb(lv_event_t* e) {
+    wifi_ui_open();
+}
+
 void status_ui_start(void) {
     /* The top layer sits above whichever app screen is showing. */
+    tap_strip = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(tap_strip);
+    lv_obj_remove_flag(tap_strip, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(tap_strip, LV_PCT(100), TAP_HEIGHT);
+    lv_obj_align(tap_strip, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_add_event_cb(tap_strip, tapped_cb, LV_EVENT_CLICKED, NULL);
+
     lv_obj_t* row = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(row);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);

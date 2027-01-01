@@ -10,7 +10,8 @@
 
 static const char* TAG = "settings";
 
-static const char* const KEYS[] = {SETTING_WIFI_SSID, SETTING_WIFI_PASS, SETTING_CLAUDE_TOKEN};
+static const char* const KEYS[] = {SETTING_CLAUDE_TOKEN, SETTING_OLD_WIFI_SSID,
+                                   SETTING_OLD_WIFI_PASS};
 
 static bool known(const char* key) {
     for (size_t i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++)

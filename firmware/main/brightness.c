@@ -61,6 +61,7 @@ static void show_popup(void) {
     snprintf(text, sizeof(text), LV_SYMBOL_EYE_OPEN "  Brightness %d%%", levels[level_index]);
     lv_label_set_text(popup, text);
     lv_obj_remove_flag(popup, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(popup);
     if (hide_timer)
         lv_timer_delete(hide_timer);
     hide_timer = lv_timer_create(hide_cb, SHOW_MS, NULL);

@@ -111,8 +111,8 @@ static esp_lcd_touch_handle_t touch_init(i2c_master_bus_handle_t bus) {
     io_cfg.scl_speed_hz = I2C_CLOCK_HZ;
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(bus, &io_cfg, &io));
 
-    /* esp_lcd_touch mirrors first, then swaps. The controller's axes are transposed relative to
-     * the panel, so swap and mirror X (what Clawdmeter uses for this board). The driver pulses
+    /* The controller's axes match the panel's as it is scanned here (MADCTL 0x00, above), so touch
+     * is neither swapped nor mirrored. Change one and the other has to follow. The driver pulses
      * the reset line itself. */
     const esp_lcd_touch_config_t cfg = {
         .x_max = BOARD_LCD_H_RES,
@@ -121,7 +121,7 @@ static esp_lcd_touch_handle_t touch_init(i2c_master_bus_handle_t bus) {
         .int_gpio_num = PIN_TOUCH_INT,
         .levels = {.reset = 0, .interrupt = 0},
         .interrupt_callback = board_touch_isr,
-        .flags = {.swap_xy = 1, .mirror_x = 1, .mirror_y = 0},
+        .flags = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 0},
     };
     esp_lcd_touch_handle_t touch;
     ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_cst9217(io, &cfg, &touch));

@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 /* A row of status icons at the bottom of every screen: USB, Wi-Fi, Bluetooth and the battery.
+ * A tap near it opens the list of Wi-Fi networks.
  * Call after the app screens exist. Meant for a board with a battery chip. */
 void status_ui_start(void);
 

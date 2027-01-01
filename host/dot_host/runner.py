@@ -28,6 +28,11 @@ class Runner:
             self._requested = name
         self._switched.set()
 
+    def device_gone(self) -> None:
+        """Unplugged: nothing runs until a device reports its app again."""
+        with self._lock:
+            self._requested = self._active = None
+
     def on_command(self, cmd: str) -> None:
         app = self._apps.get(self._requested or "")
         if app is not None:

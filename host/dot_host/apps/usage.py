@@ -5,13 +5,16 @@ Reads the transcripts Claude Code keeps under ``~/.claude/projects`` (override w
 chunks repeat the same message id, so each id is counted once. Cache reads are left out of the
 totals: they are re-reads of the same context and would swamp the real work.
 
-The percentages and reset times are your real plan utilization, the way Clawdmeter reads them:
-the app takes Claude Code's own login token from ``<config dir>/.credentials.json`` (it never
-refreshes it; Claude Code does) and sends one 1-token request to ``api.anthropic.com`` every
-minute, which answers with ``anthropic-ratelimit-unified-5h/7d-*`` headers. The token goes
-nowhere else and is never printed. That request counts against your plan, though only barely.
+The percentages and reset times are your real plan utilization, asked for once a minute:
 
-If that is unavailable (no token on this machine, expired, offline) the percentages fall back to
+1. from Claude Code itself (see ``claude_usage.py``), which costs nothing; or, if that fails,
+2. the way Clawdmeter reads them: the app takes Claude Code's own login token from
+   ``<config dir>/.credentials.json`` (it never refreshes it; Claude Code does) and sends one
+   1-token request to ``api.anthropic.com``, which answers with
+   ``anthropic-ratelimit-unified-5h/7d-*`` headers. The token goes nowhere else and is never
+   printed. That request counts against your plan, though only barely.
+
+If neither works (not signed in on this machine, offline) the percentages fall back to
 budgets you choose, ``CLAUDE_5H_LIMIT`` and ``CLAUDE_7D_LIMIT`` in tokens, from the environment or
 ``host/.env``; with neither, the device shows token counts alone.
 """
@@ -25,6 +28,8 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from .. import claude_usage
+from ..claude_usage import CostsTokens, LimitsUnavailable
 from .base import App
 
 SCAN_INTERVAL = 30  # seconds between scans of the transcripts
@@ -33,6 +38,7 @@ WINDOW_7D = timedelta(days=7)
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens")
 
 LIMITS_INTERVAL = 60  # seconds between requests for the plan utilization
+CLAUDE_RETRY = 300  # seconds to leave Claude Code alone after it failed, if the token works
 REQUEST_TIMEOUT = 20
 API_URL = "https://api.anthropic.com/v1/messages"
 API_BODY = {
@@ -56,10 +62,6 @@ def read_token(directory: Path) -> str | None:
     except (OSError, ValueError, AttributeError):
         return None
     return token if isinstance(token, str) and token else None
-
-
-class LimitsUnavailable(Exception):
-    """The plan utilization could not be read; the caller falls back to the local counts."""
 
 
 def parse_limits(headers, now: float) -> dict[str, tuple[int, int]]:
@@ -223,6 +225,8 @@ class UsageApp(App):
         self._limit_7d = 0
         self._limits: dict[str, tuple[int, int]] | None = None
         self._last_limits: float | None = None
+        self._claude_after = 0.0  # when to ask Claude Code again; infinity for never
+        self._source = ""
         self._refresh = False  # set from the serial thread, acted on by poll()
 
     def start(self) -> None:
@@ -234,11 +238,6 @@ class UsageApp(App):
             pass
         self._limit_5h = limit_from_env("CLAUDE_5H_LIMIT")
         self._limit_7d = limit_from_env("CLAUDE_7D_LIMIT")
-        if read_token(self._config_dir) is None:
-            print(
-                f"Usage: no Claude Code login in {self._config_dir}; percentages need "
-                "CLAUDE_5H_LIMIT / CLAUDE_7D_LIMIT (tokens)"
-            )
         if not self._root.is_dir():
             print(f"Usage: no Claude Code transcripts at {self._root}")
 
@@ -280,15 +279,40 @@ class UsageApp(App):
         if self._last_limits is not None and now - self._last_limits < LIMITS_INTERVAL:
             return
         self._last_limits = now
+        self._limits = self._ask_claude(now) or self._ask_api()
+        if self._limits is None and self._claude_after != float("inf"):
+            self._claude_after = 0.0  # nothing else works: keep trying it every time
+
+    def _ask_claude(self, now: float) -> dict[str, tuple[int, int]] | None:
+        if now < self._claude_after:
+            return None
+        custom = self._config_dir if self._config_dir != Path.home() / ".claude" else None
+        try:
+            limits = claude_usage.fetch(custom)
+        except LimitsUnavailable as e:
+            self._claude_after = float("inf") if isinstance(e, CostsTokens) else now + CLAUDE_RETRY
+            print(f"Usage: not from Claude Code: {e}")
+            return None
+        self._note_source("Claude Code")
+        return limits
+
+    def _ask_api(self) -> dict[str, tuple[int, int]] | None:
         token = read_token(self._config_dir)
         if token is None:
-            self._limits = None
-            return
+            print(f"Usage: no login token in {self._config_dir}")
+            return None
         try:
-            self._limits = fetch_limits(token)
+            limits = fetch_limits(token)
         except LimitsUnavailable as e:
-            print(f"Usage: plan utilization unavailable: {e}")
-            self._limits = None
+            print(f"Usage: not from the API: {e}")
+            return None
+        self._note_source("the API, with Claude Code's login token")
+        return limits
+
+    def _note_source(self, source: str) -> None:
+        if source != self._source:
+            self._source = source
+            print(f"Usage: plan utilization from {source}")
 
     def poll(self) -> list[str | bytes]:
         now = time.monotonic()
@@ -303,7 +327,7 @@ class UsageApp(App):
         if self._limits:
             (pct_5h, reset_5h), (pct_7d, reset_7d) = self._limits["5h"], self._limits["7d"]
             percents = (str(pct_5h), str(pct_7d), reset_5h, reset_7d)
-            number = week_number(time.time() + reset_7d * 60)
+            number = week_number(time.time() + reset_7d * 60) if reset_7d >= 0 else -1
         else:
             percents = (
                 percent_field(five_hours, self._limit_5h),
