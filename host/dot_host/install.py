@@ -12,7 +12,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .apps import APP_NAMES
-from .serial_link import device_ports
 
 UNIT = "dot-host.service"
 BY_ID = Path("/dev/serial/by-id")
@@ -74,7 +73,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "apps", nargs="*", metavar="app", help=f"from: {', '.join(APP_NAMES)} (default: usage)"
     )
-    parser.add_argument("-p", "--port", help="serial port (default: the device plugged in now)")
+    parser.add_argument(
+        "-p", "--port", help="serial port (default: whichever device is plugged in)"
+    )
     parser.add_argument(
         "--repo",
         help="ci: repository to watch (default: $CI_REPO_DIR, else the current directory)",
@@ -102,10 +103,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             print("Removed. dot-host no longer runs in the background.")
             return
 
-        ports = [args.port] if args.port else device_ports()
-        if len(ports) > 1:
-            sys.exit(f"Error: several devices found; choose one with --port: {', '.join(ports)}")
-        port = stable_name(ports[0]) if ports else None
+        port = stable_name(args.port) if args.port else None
         apps = args.apps or ["usage"]
         repo = None
         if "ci" in apps:  # the service starts in the home directory and without this environment

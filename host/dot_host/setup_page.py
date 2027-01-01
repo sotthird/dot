@@ -8,10 +8,13 @@ secret in it, so other users and other websites cannot ask. The page itself talk
 import json
 import secrets
 import sys
+import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .setup_offer import PortLoan, open_browser
 from .wifi_networks import Network, saved_networks, saved_password
 
 PAGE = Path(__file__).parents[2] / "setup" / "index.html"
@@ -35,8 +38,10 @@ def render(page: str, networks: list[Network]) -> str:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, page: str, networks: list[Network]):
+    def __init__(self, page: str, networks: list[Network], loan: PortLoan | None = None):
         super().__init__(("127.0.0.1", 0), Handler)
+        self.loan = loan
+        self.used_at = time.monotonic()
         self.page = render(page, networks).encode()
         self.networks = {n.uuid: n for n in networks}
         self.host = f"127.0.0.1:{self.server_port}"
@@ -63,9 +68,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _asked_for(self, path: str) -> bool:
         # The Host check stops a website that points its own name at this computer
-        return self.headers.get("Host") == self.server.host and secrets.compare_digest(
+        if self.headers.get("Host") != self.server.host or not secrets.compare_digest(
             self.path.encode(), path.encode()
-        )
+        ):
+            return False
+        self.server.used_at = time.monotonic()
+        return True
 
     def do_GET(self) -> None:
         if self._asked_for(self.server.path):
@@ -74,18 +82,64 @@ class Handler(BaseHTTPRequestHandler):
             self._answer(404)
 
     def do_POST(self) -> None:
-        origin = self.headers.get("Origin")
-        if not self._asked_for(self.server.path + "password") or origin != (
-            f"http://{self.server.host}"
+        about_port = self.server.loan is not None and self._asked_for(self.server.path + "port")
+        if self.headers.get("Origin") != f"http://{self.server.host}" or not (
+            about_port or self._asked_for(self.server.path + "password")
         ):
             return self._answer(404)
         length = self.headers.get("Content-Length", "")
         if not length.isdecimal() or int(length) > 200:
             return self._answer(400)
-        network = self.server.networks.get(self.rfile.read(int(length)).decode(errors="replace"))
+        body = self.rfile.read(int(length)).decode(errors="replace")
+        if about_port and self.server.loan:
+            if body not in ("take", "give"):
+                return self._answer(400)
+            if body == "take":
+                self.server.loan.take()
+            else:
+                self.server.loan.give_back()
+            return self._answer(200)
+        network = self.server.networks.get(body)
         if network is None:
             return self._answer(404)
         self._answer(200, saved_password(network).encode())
+
+
+class Background:
+    """The page for a dot-host that is running: served from when it is opened until it has not been
+    used for a while."""
+
+    IDLE = 30 * 60.0
+
+    def __init__(self, loan: PortLoan) -> None:
+        self._loan = loan
+        self._server: Server | None = None
+
+    def open(self) -> bool:
+        try:
+            page = PAGE.read_text(encoding="utf-8")
+        except OSError:
+            print(f"This device is not set up, but the setup page is not at {PAGE}.")
+            return True  # trying again will not help
+        self.close()
+        server = Server(page, saved_networks(), self._loan)
+        if not open_browser(server.url):
+            server.server_close()
+            return False
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self._server = server
+        print("This device is not set up yet: opened the setup page in the browser.")
+        return True
+
+    def close_if_idle(self) -> None:
+        if self._server and time.monotonic() - self._server.used_at > self.IDLE:
+            self.close()
+
+    def close(self) -> None:
+        if self._server:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
 
 
 def main() -> None:

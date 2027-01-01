@@ -11,7 +11,6 @@ def system(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(install.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(install, "systemctl", lambda *args: calls.append(args[0]))
-    monkeypatch.setattr(install, "device_ports", lambda: [])
     return calls
 
 

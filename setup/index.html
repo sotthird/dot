@@ -213,7 +213,7 @@
   </div>
 </main>
 
-<!-- Filled in by `dot-host setup --web` with the networks this computer has saved. -->
+<!-- Filled in by dot-host, which can serve this page, with the networks this computer has saved. -->
 <script type="application/json" id="computer">null</script>
 
 <script id="protocol">
@@ -495,6 +495,7 @@ async function busy(saidId, job) {
     else say(device ? saidId : "connect-said", text, "bad");
   } finally {
     working = false;
+    if (!link) borrow("give");
     document.querySelectorAll(".said.loading").forEach((said) => say(said.id, ""));
     draw();
     drawNetworks();
@@ -520,9 +521,20 @@ async function hangUp(message = "", kind = "bad") {
   if (message) say("connect-said", message, kind);
   draw();
   await old?.close();
+  if (!working) borrow("give"); // else when the job ends: it may be about to try again
 }
 
+/* dot-host may have opened this page while it feeds the device. It lends the port for as long as it
+ * is asked to, and carries on after that. */
+function borrow(what) {
+  if (!computer) return Promise.resolve();
+  return fetch("port", { method: "POST", body: what, keepalive: true }).catch(() => {});
+}
+setInterval(() => { if (link || working) borrow("take"); }, 20000);
+addEventListener("pagehide", () => borrow("give"));
+
 async function openPort(port) {
+  await borrow("take");
   try {
     await port.open({ baudRate: 115200, bufferSize: 4096 });
   } catch (e) {

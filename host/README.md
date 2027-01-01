@@ -40,8 +40,12 @@ rate-limited service should throttle itself inside `poll()`.
 
 `dot-host install` (Linux with systemd) writes a user service that starts at every login and waits
 for the device, so plugging it in is enough. It runs the `usage` app; name others to change that:
-`dot-host install usage cpu`. It keeps to the device plugged in at the time, or the one `--port`
-names. For `ci`, run it in the repository to watch or name that with `--repo`. Run it again after changing your mind, or after moving the virtual environment.
+`dot-host install usage cpu`. It feeds whichever device is plugged in, one at a time, or only the one
+`--port` names. For `ci`, run it in the repository to watch or name that with `--repo`. Run it again after changing your mind, or after moving the virtual environment.
+
+When you plug in a device with no network and no token, dot-host opens the setup page in your browser
+(Chrome, Edge or Brave), and lends it the USB port while you use it. `--no-setup-page` turns that off
+when you run `dot-host` yourself.
 
 The service holds the port. Pause it to flash the device, watch its log or run `dot-host setup`:
 

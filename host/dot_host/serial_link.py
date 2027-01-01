@@ -66,9 +66,14 @@ class SerialLink:
     def send(self, data: str | bytes) -> None:
         write(self._ser, data.encode() if isinstance(data, str) else data)
 
-    def listen(self, on_command: Callable[[str], None], on_app: Callable[[str], None]) -> None:
+    def listen(
+        self,
+        on_command: Callable[[str], None],
+        on_app: Callable[[str], None],
+        on_status: Callable[[str], None] = lambda line: None,
+    ) -> None:
         """From a background thread, call on_command(name) for every ``CMD:<name>`` line and
-        on_app(name) for every ``APP:<name>`` line."""
+        on_app(name) for every ``APP:<name>`` line, and on_status(line) with ``CFG:STATUS|...``."""
 
         def reader() -> None:
             buf = b""
@@ -88,6 +93,8 @@ class SerialLink:
                         on_command(text[4:])
                     elif text.startswith("APP:"):
                         on_app(text[4:])
+                    elif "CFG:STATUS|" in text:  # the device's log can run into the start
+                        on_status(text[text.index("CFG:STATUS|") :])
 
         threading.Thread(target=reader, daemon=True).start()
 

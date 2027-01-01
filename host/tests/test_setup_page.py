@@ -6,6 +6,7 @@ import threading
 import pytest
 
 from dot_host import setup_page
+from dot_host.setup_offer import PortLoan
 from dot_host.wifi_networks import Network
 
 NETWORKS = [
@@ -46,6 +47,26 @@ def test_page_has_the_names_but_no_password(server):
 
 def test_password_of_the_network_that_was_clicked(server):
     assert ask(server, "u1") == (200, "pässword of Home")
+
+
+def port(server, body, **changed):
+    headers = {"Origin": f"http://{server.host}"} | changed
+    return request(server, "POST", server.path + "port", body, **headers)[0]
+
+
+def test_the_page_borrows_the_port_from_dot_host():
+    loan = PortLoan()
+    with setup_page.Server(setup_page.PAGE.read_text(encoding="utf-8"), [], loan) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        assert port(server, "take", Origin="https://example.com") == 404 and not loan.lent
+        assert port(server, "take") == 200 and loan.lent
+        assert port(server, "else") == 400 and loan.lent
+        assert port(server, "give") == 200 and not loan.lent
+        server.shutdown()
+
+
+def test_without_dot_host_running_there_is_no_port_to_borrow(server):
+    assert port(server, "take") == 404
 
 
 def test_strangers_get_nothing(server):
