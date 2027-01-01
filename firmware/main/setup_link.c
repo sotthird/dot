@@ -129,6 +129,7 @@ static const char* value_of(const char* line, const char* key) {
 
 void setup_link_handle(const char* arg) {
     bool ok = false;
+    const char* key;
     const char* value;
     if (strcmp(arg, "STATUS") == 0) {
         send_status();
@@ -138,17 +139,24 @@ void setup_link_handle(const char* arg) {
         send_nearby();
         return;
     }
-    if ((value = value_of(arg, "wifi_add"))) {
+    if ((value = value_of(arg, key = "wifi_add"))) {
         ok = add_network(value);
-    } else if ((value = value_of(arg, "wifi_join"))) {
+    } else if ((value = value_of(arg, key = "wifi_join"))) {
         ok = join_network(value);
-    } else if ((value = value_of(arg, SETTING_CLAUDE_TOKEN))) {
+    } else if ((value = value_of(arg, key = SETTING_CLAUDE_TOKEN))) {
         ok = settings_set(SETTING_CLAUDE_TOKEN, value);
-    } else if (strcmp(arg, "wifi_scan") == 0) {
+        if (ok)
+            usage_standalone_token_changed();
+    } else if (strcmp(arg, key = "wifi_scan") == 0) {
         ok = wifi_scan();
-    } else if (strcmp(arg, "token_test") == 0) {
+    } else if (strcmp(arg, key = "token_test") == 0) {
         usage_standalone_test_token();
         ok = true;
+    } else {
+        serial_link_send("CFG:ERR\n");
+        return;
     }
-    serial_link_send(ok ? "CFG:OK\n" : "CFG:ERR\n");
+    char line[32];
+    snprintf(line, sizeof(line), "CFG:%s|%s\n", ok ? "OK" : "ERR", key);
+    serial_link_send(line);
 }

@@ -12,6 +12,7 @@
  *                                then CFG:NEARBY|<how many>. An rssi of 0 is a saved one not seen
  *   STATUS                       answers CFG:STATUS|<wifi>|<ssid>|<fail>|<failed ssid>|<token>
  *
- * The rest answer CFG:OK or CFG:ERR at once; how a join or a test went shows up in STATUS.
- * Secrets are never logged or sent back. */
+ * The rest answer CFG:OK|<command> or CFG:ERR|<command> at once, and anything unknown a bare
+ * CFG:ERR. Naming the command keeps a late answer from being taken for the next one's; how a join
+ * or a test went shows up in STATUS. Secrets are never logged or sent back. */
 void setup_link_handle(const char* arg);

@@ -35,6 +35,20 @@ def test_the_apps_and_port_are_kept(system):
     assert '"ci" "cpu" "--port" "/dev/x$$1"' in install.unit_path().read_text()
 
 
+def test_ci_keeps_the_repository(system, tmp_path, monkeypatch):
+    monkeypatch.delenv("CI_REPO_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    install.main(["ci"])
+    assert f'"--repo" "{tmp_path}"' in install.unit_path().read_text()
+    monkeypatch.setenv("CI_REPO_DIR", "app")
+    install.main(["usage", "ci"])
+    assert f'"--repo" "{tmp_path / "app"}"' in install.unit_path().read_text()
+    install.main(["ci", "--repo", "/elsewhere"])
+    assert '"--repo" "/elsewhere"' in install.unit_path().read_text()
+    install.main([])
+    assert "--repo" not in install.unit_path().read_text()
+
+
 def test_the_port_is_named_by_serial_number(tmp_path, monkeypatch):
     port = tmp_path / "ttyACM0"
     port.touch()

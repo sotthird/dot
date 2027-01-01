@@ -43,6 +43,15 @@ class LimitsUnavailable(Exception):
     """The plan utilization could not be read this way; the caller tries the next."""
 
 
+class RateLimited(LimitsUnavailable):
+    """Told to wait for `retry_after` seconds, with the utilization in `limits` if it was given."""
+
+    def __init__(self, retry_after: float, limits: dict[str, tuple[int, int]] | None) -> None:
+        super().__init__(f"asked to wait {retry_after:.0f} s")
+        self.retry_after = retry_after
+        self.limits = limits
+
+
 class CostsTokens(LimitsUnavailable):
     """This Claude Code took ``/usage`` for a prompt, so it must not be asked again."""
 

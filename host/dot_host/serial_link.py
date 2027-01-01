@@ -9,12 +9,40 @@ another one and in reply to the host's ``HELLO``.
 
 import threading
 from collections.abc import Callable
+from typing import Protocol
 
 import serial
 from serial.tools import list_ports
 
 USB_ID = (0x303A, 0x1001)  # the ESP32-S3's built-in USB serial port
 WRITE_TIMEOUT = 10  # seconds; a device that takes nothing for this long is gone
+
+
+try:
+    from termios import error as TermiosError  # not an OSError, and pyserial lets it through
+except ImportError:  # Windows
+    TermiosError = OSError  # type: ignore[misc,assignment]
+
+
+class Writable(Protocol):
+    def write(self, data: bytes, /) -> object: ...
+    def flush(self) -> None: ...
+
+
+def write(ser: Writable, data: bytes) -> None:
+    """Send `data`. Whatever goes wrong, such as an unplug, is a SerialException."""
+    try:
+        ser.write(data)
+        ser.flush()
+    except (OSError, TermiosError) as e:
+        raise serial.SerialException(str(e)) from e
+
+
+def discard_input(ser: serial.Serial) -> None:
+    try:
+        ser.reset_input_buffer()
+    except (OSError, TermiosError) as e:
+        raise serial.SerialException(str(e)) from e
 
 
 def device_ports() -> list[str]:
@@ -36,8 +64,7 @@ class SerialLink:
         release_reset(self._ser)
 
     def send(self, data: str | bytes) -> None:
-        self._ser.write(data.encode() if isinstance(data, str) else data)
-        self._ser.flush()
+        write(self._ser, data.encode() if isinstance(data, str) else data)
 
     def listen(self, on_command: Callable[[str], None], on_app: Callable[[str], None]) -> None:
         """From a background thread, call on_command(name) for every ``CMD:<name>`` line and

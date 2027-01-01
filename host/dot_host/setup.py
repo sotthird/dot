@@ -7,18 +7,21 @@ device's flash, not built into the firmware, and secrets are never printed.
 
 import argparse
 import getpass
+import re
 import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TypeVar
 
 import serial
 
 from . import claude_token
-from .serial_link import device_ports, release_reset
+from .serial_link import device_ports, discard_input, release_reset, write
 from .wifi_networks import Network, saved_networks, saved_password
 
-REPLY_TIMEOUT = 5.0  # seconds to wait for the device to answer a line
+REPLY_TIMEOUT = 2.5  # seconds to wait for the device to answer a line
+REPLY_TRIES = 3
 READY_TIMEOUT = 15.0  # seconds to wait for the firmware to come up after the port opens
 JOIN_TIMEOUT = 60.0  # the device tries twice, for up to 20 s each
 SETTLE_TIMEOUT = 40.0  # to get back on some network after a failed one
@@ -29,6 +32,7 @@ MAX_SSID, MAX_PASSWORD, MAX_TOKEN = 32, 64, 199  # bytes
 PASSWORD_TRIES = 3
 
 Say = Callable[[str], None]
+T = TypeVar("T")
 
 
 class SetupError(Exception):
@@ -61,13 +65,27 @@ class Device:
 
     def _readline(self) -> str:
         line = self._ser.readline().decode(errors="replace").strip()
-        if line and not line.startswith("CFG:"):
+        # The device's log shares the wire and can run into the start of an answer
+        answer = re.search(r"(?:CFG|APP):.*", line)
+        if line and not (answer and answer[0].startswith("CFG:")):
             self._debug(f"   {line}")
-        return line
+        return answer[0] if answer else line
 
     def _write(self, line: str) -> None:
-        self._ser.write(f"{line}\n".encode())
-        self._ser.flush()
+        write(self._ser, f"{line}\n".encode())
+
+    def _ask(self, line: str, pick: Callable[[str], T | None], what: str) -> T:
+        """Send `line` and return the first answer that `pick` makes something of. A lost or garbled
+        answer is asked for again: asking for the same thing twice does no harm."""
+        discard_input(self._ser)  # a late answer to an earlier line
+        for _ in range(REPLY_TRIES):
+            self._write(line)
+            deadline = time.monotonic() + REPLY_TIMEOUT
+            while time.monotonic() < deadline:
+                found = pick(self._readline())
+                if found is not None:
+                    return found
+        raise SetupError(f"no answer for {what}")
 
     def wait_ready(self) -> None:
         """Opening the port can reset the board; say ``HELLO`` until the firmware answers."""
@@ -83,34 +101,28 @@ class Device:
         )
 
     def send(self, key: str, *values: str) -> bool:
-        """Send ``CFG:<key>|<values>``. True for ``CFG:OK``, False for ``CFG:ERR``."""
+        """Send ``CFG:<key>|<values>``. True for ``CFG:OK``, False for ``CFG:ERR``.
+        The answer names the command, except from older firmware."""
         line = "|".join((f"CFG:{key}", *values))
         if any(ord(c) < 32 for c in line):
             raise SetupError(f"{key}: value has a line break or control character")
-        self._write(line)
-        deadline = time.monotonic() + REPLY_TIMEOUT
-        while time.monotonic() < deadline:
-            reply = self._readline()
-            if reply in ("CFG:OK", "CFG:ERR"):
-                return reply == "CFG:OK"
-        raise SetupError(f"no answer for {key}")
+        answers = {"CFG:OK": True, "CFG:ERR": False}
+        answers |= {f"{answer}|{key}": ok for answer, ok in answers.items()}
+        return self._ask(line, answers.get, key)
 
     def status(self) -> Status:
-        self._write("CFG:STATUS")
-        deadline = time.monotonic() + REPLY_TIMEOUT
-        while time.monotonic() < deadline:
-            line = self._readline()
+        def pick(line: str) -> Status | None:
             if line == "CFG:ERR":
                 raise SetupError("the device runs older firmware; flash the current one first")
             fields = line.split("|")
-            if fields[0] == "CFG:STATUS" and len(fields) == 6:
-                try:
-                    return Status(
-                        fields[1], _unhex(fields[2]), fields[3], _unhex(fields[4]), fields[5]
-                    )
-                except ValueError:  # garbled by the device's log; the next one will do
-                    self._write("CFG:STATUS")
-        raise SetupError("no answer for the status")
+            if fields[0] != "CFG:STATUS" or len(fields) != 6:
+                return None
+            try:
+                return Status(fields[1], _unhex(fields[2]), fields[3], _unhex(fields[4]), fields[5])
+            except ValueError:  # garbled
+                return None
+
+        return self._ask("CFG:STATUS", pick, "the status")
 
     def wait_for(self, done: Callable[[Status], bool], timeout: float) -> Status:
         """Poll until `done`, or until time is up; either way, the last status."""
@@ -152,6 +164,18 @@ class Device:
 def ask(prompt: str, secret: bool = False) -> str:
     # A name or password may begin or end with a space
     return (getpass.getpass if secret else input)(prompt)
+
+
+def ask_password(prompt: str) -> str:
+    """A password that Wi-Fi can have at all; "" for none."""
+    while True:
+        password = ask(prompt, secret=True)
+        size = len(password.encode())
+        if size == MAX_PASSWORD and re.fullmatch(r"[0-9a-fA-F]+", password):
+            return password  # the key itself
+        if size == 0 or 8 <= size < MAX_PASSWORD:
+            return password
+        prompt = "Wi-Fi passwords have 8 to 63 characters. Type it again: "
 
 
 def find_port() -> str:
@@ -206,7 +230,7 @@ def set_up_networks(device: Device, networks: Sequence[Network], say: Say = prin
     for network in networks:
         password = saved_password(network)
         if network.secured and not password:
-            password = ask(f"Password for {network.ssid} (hidden, empty if open): ", secret=True)
+            password = ask_password(f"Password for {network.ssid} (hidden, empty if open): ")
         device.add_network(network.ssid, password)
 
     for network in reversed(networks):
@@ -216,7 +240,7 @@ def set_up_networks(device: Device, networks: Sequence[Network], say: Say = prin
             result = device.try_network(ssid)
             if result != "password" or not tries_left:
                 break
-            password = ask(f"{ssid}: wrong password. Type it again (Enter to skip): ", secret=True)
+            password = ask_password(f"{ssid}: wrong password. Type it again (Enter to skip): ")
             if not password:
                 break
             device.add_network(ssid, password)

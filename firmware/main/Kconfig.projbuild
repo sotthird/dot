@@ -46,6 +46,24 @@ menu "Dot: Radios"
         help
             Networks are given to the device with `dot-host setup`, not built in.
 
+    config DOT_UPDATE
+        bool "Look for firmware updates on GitHub"
+        depends on DOT_WIFI
+        default y
+        help
+            Once a day the device looks at the latest release of the repository below. If it is
+            newer, a download icon appears in the status row; tap there to install it. Only
+            release builds do this (see "Updates" in the README): an update would replace
+            your choice of apps with the standard one.
+
+    config DOT_UPDATE_REPO
+        string "GitHub repository to update from"
+        depends on DOT_UPDATE
+        default "sotthird/dot"
+        help
+            <owner>/<name>, public. Whoever can publish releases there decides what the device
+            runs, so a fork that makes its own releases should name itself here.
+
     config DOT_BLUETOOTH
         bool "Bluetooth LE"
         default y

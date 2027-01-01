@@ -1,0 +1,70 @@
+# Pushing a tag such as v1.2.3 builds the firmware and publishes it as a release. Devices look at the
+# latest release once a day (firmware/main/update.c), so publishing one offers it to all of them.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.board }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        board: [amoled_2_16, lcd_2_1]
+    env:
+      BOARD: ${{ matrix.board }}
+      DOT_VERSION: ${{ github.ref_name }}
+    steps:
+      - name: Check the tag
+        # Devices ignore anything else
+        run: '[[ "$DOT_VERSION" =~ ^v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]'
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: pip install platformio==6.1.19  # see firmware/platformio.ini
+      - name: Build
+        working-directory: firmware
+        run: pio run -e "$BOARD"
+      - name: Collect the files
+        # Devices refuse an image that does not carry the version of its release
+        run: |
+          build="firmware/.pio/build/$BOARD"
+          version=$(dd if="$build/firmware.bin" bs=1 skip=48 count=32 status=none | tr -d '\0')
+          [[ "$version" == "$DOT_VERSION" ]]
+          mkdir out
+          cp "$build/firmware.bin" "out/dot-$BOARD.bin"
+          cp "$build/firmware.factory.bin" "out/dot-$BOARD-full.bin"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.board }}
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create the release
+        # A draft until every file is there, so that no device sees half a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          echo "$TAG" > out/version.txt
+          gh release create "$TAG" --verify-tag --draft --generate-notes --title "$TAG" out/*
+          gh release edit "$TAG" --draft=false --latest

@@ -26,10 +26,11 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from .. import claude_usage
-from ..claude_usage import CostsTokens, LimitsUnavailable
+from ..claude_usage import CostsTokens, LimitsUnavailable, RateLimited
 from .base import App
 
 SCAN_INTERVAL = 30  # seconds between scans of the transcripts
@@ -39,6 +40,8 @@ TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens")
 
 LIMITS_INTERVAL = 60  # seconds between requests for the plan utilization
 CLAUDE_RETRY = 300  # seconds to leave Claude Code alone after it failed, if the token works
+BACKOFF_MAX = 300  # seconds between tries, at most, while nothing works; the first wait is a minute
+RETRY_AFTER_MAX = 3600  # seconds; whatever a server asks for, look again after this
 REQUEST_TIMEOUT = 20
 API_URL = "https://api.anthropic.com/v1/messages"
 API_BODY = {
@@ -80,6 +83,20 @@ def parse_limits(headers, now: float) -> dict[str, tuple[int, int]]:
     return limits
 
 
+def retry_after(headers) -> float:
+    """Seconds to wait from a ``Retry-After`` header; 0 without a usable one."""
+    value = str(headers.get("Retry-After") or "").strip()
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(value)
+            seconds = when.replace(tzinfo=when.tzinfo or UTC).timestamp() - time.time()
+        except (TypeError, ValueError):
+            return 0.0
+    return min(seconds, RETRY_AFTER_MAX) if seconds > 0 else 0.0  # also for nan
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """urllib would send the token on to wherever a redirect points; fail instead."""
 
@@ -111,6 +128,14 @@ def fetch_limits(token: str) -> dict[str, tuple[int, int]]:
             raise LimitsUnavailable(
                 "the login token is expired; use Claude Code to renew it"
             ) from e
+        # A refusal because the plan is used up still says by how much
+        try:
+            limits = parse_limits(e.headers, time.time())
+        except LimitsUnavailable:
+            limits = None
+        wait = retry_after(e.headers)
+        if wait or limits:
+            raise RateLimited(wait, limits) from e
         raise LimitsUnavailable(f"HTTP {e.code}") from e
     except (urllib.error.URLError, OSError) as e:
         raise LimitsUnavailable(str(e)) from e
@@ -226,6 +251,11 @@ class UsageApp(App):
         self._limits: dict[str, tuple[int, int]] | None = None
         self._last_limits: float | None = None
         self._claude_after = 0.0  # when to ask Claude Code again; infinity for never
+        self._api_after = 0.0  # when the API may be asked again
+        self._limits_at = 0.0  # when the utilization was read
+        self._held: dict[str, tuple[int, int]] | None = None  # what the API said as it refused
+        self._failures = 0  # in a row, of every way
+        self._hold_until = 0.0  # nothing is asked before this, not even for a tap
         self._source = ""
         self._refresh = False  # set from the serial thread, acted on by poll()
 
@@ -275,13 +305,29 @@ class UsageApp(App):
         return merged
 
     def _refresh_limits(self, now: float) -> None:
-        """Ask for the plan utilization at most once a minute, keeping the last answer."""
+        """Ask for the plan utilization at most once a minute, keeping the last answer. Less and
+        less often while nothing works."""
+        if now < self._hold_until:
+            return
         if self._last_limits is not None and now - self._last_limits < LIMITS_INTERVAL:
             return
         self._last_limits = now
-        self._limits = self._ask_claude(now) or self._ask_api()
-        if self._limits is None and self._claude_after != float("inf"):
-            self._claude_after = 0.0  # nothing else works: keep trying it every time
+        limits = self._ask_claude(now) or self._ask_api(now)
+        if limits:
+            self._limits, self._limits_at, self._failures = limits, now, 0
+        elif self._held and now < self._api_after and not self._window_over(now):
+            return  # the last numbers stand until the API may be asked again
+        else:
+            self._limits = None
+            self._hold_until = now + min(LIMITS_INTERVAL * 2**self._failures, BACKOFF_MAX)
+            self._failures = min(self._failures + 1, 10)
+            if self._claude_after != float("inf"):
+                self._claude_after = 0.0  # nothing else works: try it every time
+
+    def _window_over(self, now: float) -> bool:
+        """Whether a window has started over since its utilization was read."""
+        age = now - self._limits_at
+        return any(0 <= reset * 60 <= age for _, reset in (self._limits or {}).values())
 
     def _ask_claude(self, now: float) -> dict[str, tuple[int, int]] | None:
         if now < self._claude_after:
@@ -296,13 +342,23 @@ class UsageApp(App):
         self._note_source("Claude Code")
         return limits
 
-    def _ask_api(self) -> dict[str, tuple[int, int]] | None:
+    def _ask_api(self, now: float) -> dict[str, tuple[int, int]] | None:
+        if now < self._api_after:
+            return None
+        self._held = None
         token = read_token(self._config_dir)
         if token is None:
             print(f"Usage: no login token in {self._config_dir}")
             return None
         try:
             limits = fetch_limits(token)
+        except RateLimited as e:
+            print(f"Usage: the API {e}")
+            self._api_after = now + e.retry_after
+            self._held = e.limits
+            if e.limits is None:
+                return None
+            limits = e.limits
         except LimitsUnavailable as e:
             print(f"Usage: not from the API: {e}")
             return None
@@ -326,6 +382,8 @@ class UsageApp(App):
         today, five_hours, week, messages = totals(self._scan(), self._clock())
         if self._limits:
             (pct_5h, reset_5h), (pct_7d, reset_7d) = self._limits["5h"], self._limits["7d"]
+            age = int((now - self._limits_at) // 60)
+            reset_5h, reset_7d = (r if r < 0 else max(0, r - age) for r in (reset_5h, reset_7d))
             percents = (str(pct_5h), str(pct_7d), reset_5h, reset_7d)
             number = week_number(time.time() + reset_7d * 60) if reset_7d >= 0 else -1
         else:

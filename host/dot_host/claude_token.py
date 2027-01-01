@@ -6,6 +6,7 @@ import shlex
 import shutil
 
 PREFIX = "sk-ant-oat01-"
+FULL_LENGTH = 108  # what Claude Code makes today
 MIN_LENGTH = 80  # a shorter find is a piece of one
 _ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]")
 _CURSOR_RIGHT = re.compile(r"\x1b\[\d*C")
@@ -24,10 +25,10 @@ def find_token(output: str) -> str | None:
             continue
         token = match.group()
         if not line[match.end() :].strip():
-            # Cut off by the edge of the terminal: the next lines hold nothing but the rest
+            # Cut off by the edge of the terminal, if it is short: the next lines hold the rest
             for more in lines[i + 1 :]:
                 rest = _REST.fullmatch(more)
-                if len(token) >= MIN_LENGTH or not rest:
+                if len(token) >= FULL_LENGTH or not rest:
                     break
                 token += rest.group(1)
         if len(token) >= MIN_LENGTH:

@@ -2,6 +2,7 @@
 
 import threading
 
+import pytest
 import serial
 
 from dot_host import cli
@@ -104,3 +105,18 @@ def test_opening_the_port_never_passes_through_the_reset_state():
     lines = Lines()
     release_reset(lines)
     assert not lines.dtr and not lines.rts
+
+
+def test_an_unplug_while_writing_is_a_serial_error(monkeypatch):
+    termios = pytest.importorskip("termios")
+
+    class Pulled:
+        def write(self, data):
+            return len(data)
+
+        def flush(self):
+            raise termios.error(5, "Input/output error")
+
+    monkeypatch.setattr(serial, "Serial", lambda *args, **options: Pulled())
+    with pytest.raises(serial.SerialException):
+        SerialLink("port", 115200).send("HELLO\n")

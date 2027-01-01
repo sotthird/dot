@@ -67,6 +67,24 @@ const status = (wifi, ssid, fail, failSsid, token) =>
   assert.equal(await device.send("token_test"), true);
   assert.equal(sent.length, 2);
 
+  // A late answer to one command is not taken for the next one's
+  ({ device } = fake(() => ["CFG:OK|wifi_add", "CFG:ERR|wifi_join"]));
+  assert.equal(await device.send("wifi_join", "00"), false);
+
+  // Names that are not UTF-8 stay apart, and go back as they came
+  ({ device, sent } = fake((line) => (line === "CFG:NEARBY"
+    ? ["CFG:NET|d6d0cec4|-50|personal|0", "CFG:NET|b1b1bea9|-60|personal|0", "CFG:NEARBY|2"] : "CFG:OK")));
+  const odd = await device.nearby();
+  assert.equal(new Set(odd.map((n) => n.ssid)).size, 2);
+  await device.addNetwork(odd[0].ssid, "");
+  assert.equal(sent.at(-1), "CFG:wifi_add|d6d0cec4|");
+
+  // After a restart: the same port, or the one that is new, never another that was there before
+  assert.equal(samePort("B", ["A", "B"], ["A", "B"]), "B");
+  assert.equal(samePort("B", ["A", "B"], ["A"]), "B");
+  assert.equal(samePort("B", ["A", "B"], ["A", "B2"]), "B2");
+  assert.throws(() => samePort("B", ["A", "B"], ["A", "B2", "C"]), /choose one/);
+
   // A device that stops reading does not hang the page
   device = new Device(() => new Promise(() => {}), quick);
   await assert.rejects(device.send("token_test"), /stopped answering/);
@@ -96,6 +114,11 @@ const status = (wifi, ssid, fail, failSsid, token) =>
   const good = "sk-ant-oat01-" + "aB3_-".repeat(19);
   assert.equal(findToken(`  ${good}\n`), good);
   assert.equal(findToken(`${good.slice(0, 70)}\n  ${good.slice(70)}\n`), good);
+  for (let width = 40; width < 130; width++) {
+    const pieces = good.match(new RegExp(`.{1,${width}}`, "g"));
+    assert.equal(findToken(pieces.join("   ")), good);
+    assert.equal(findToken(pieces.join("\n  ") + "\n\nStore it safely"), good);
+  }
   assert.equal(findToken(`Your token:\n${good}\nStore it safely`), good);
   assert.equal(findToken(`export T="${good}"`), good);
   assert.throws(() => findToken(good.slice(0, 40)), /cut off/);

@@ -8,6 +8,7 @@
 #include "board.h"
 #include "lvgl.h"
 #include "sdkconfig.h"
+#include "update.h"
 #include "wifi.h"
 
 #if CONFIG_DOT_WIFI
@@ -25,12 +26,14 @@
 #define COL_OK 0x2ECC71
 #define COL_WORKING 0xF5A623
 #define COL_BAD 0xE74C3C
+#define COL_UPDATE 0x1E7E45
 
 static lv_obj_t* overlay; /* NULL while closed */
 static lv_obj_t* note;
 static lv_obj_t* list;
 static lv_timer_t* poll_timer;
 static wifi_snapshot_t shown;
+static update_snapshot_t shown_update;
 static char forgetting[WIFI_SSID_MAX + 1]; /* held, and waiting for a tap to confirm */
 static bool redraw;
 
@@ -71,6 +74,48 @@ static void row_held_cb(lv_event_t* e) {
     /* The row is about to be replaced under the finger; lifting it must not tap the new one */
     lv_indev_wait_release(lv_indev_active());
     redraw = true;
+}
+
+static void update_tapped_cb(lv_event_t* e) {
+    update_install();
+}
+
+/* Above the networks, while there is an update */
+static void add_update_row(void) {
+    const update_snapshot_t* u = &shown_update;
+    bool can_tap = u->state == UPDATE_AVAILABLE || u->state == UPDATE_FAILED;
+    char text[48];
+    switch (u->state) {
+        case UPDATE_AVAILABLE:
+            snprintf(text, sizeof(text), u->rolled_back ? "Try %s again" : "Update to %s",
+                     u->version);
+            break;
+        case UPDATE_DOWNLOADING:
+            snprintf(text, sizeof(text), "Downloading %s: %d%%", u->version, u->percent);
+            break;
+        case UPDATE_FAILED:
+            snprintf(text, sizeof(text), "Update failed. Try again");
+            break;
+        case UPDATE_RESTARTING:
+            snprintf(text, sizeof(text), "Restarting...");
+            break;
+        default:
+            return;
+    }
+    lv_obj_t* row = lv_obj_create(list);
+    lv_obj_remove_style_all(row);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(row, ROW_WIDTH, ROW_HEIGHT);
+    lv_obj_set_style_radius(row, 20, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(can_tap ? COL_UPDATE : COL_ROW), 0);
+    if (can_tap) {
+        lv_obj_set_style_bg_color(row, lv_color_hex(COL_PRESSED), LV_STATE_PRESSED);
+        lv_obj_add_event_cb(row, update_tapped_cb, LV_EVENT_SHORT_CLICKED, NULL);
+    }
+    lv_obj_t* label = make_label(row, COL_TEXT, &lv_font_montserrat_24);
+    lv_label_set_text(label, text);
+    lv_obj_center(label);
 }
 
 static void add_row(int i) {
@@ -138,6 +183,7 @@ static void draw(void) {
     int32_t scrolled = lv_obj_get_scroll_y(list);
     lv_obj_clean(list);
     set_note();
+    add_update_row();
     for (int i = 0; i < shown.count; i++) add_row(i);
     if (shown.count == 0) {
         lv_obj_t* empty = make_label(list, COL_TEXT, &lv_font_montserrat_24);
@@ -162,11 +208,15 @@ static void poll_cb(lv_timer_t* timer) {
     }
     wifi_snapshot_t now;
     wifi_get(&now);
+    update_snapshot_t update;
+    update_get(&update);
     /* Rows must not move under a finger that is about to tap one */
-    if (!redraw && (touching() || memcmp(&now, &shown, sizeof(now)) == 0))
+    if (!redraw && (touching() || (memcmp(&now, &shown, sizeof(now)) == 0 &&
+                                   memcmp(&update, &shown_update, sizeof(update)) == 0)))
         return;
     redraw = false;
     shown = now;
+    shown_update = update;
     draw();
 }
 
@@ -211,10 +261,12 @@ void wifi_ui_open(void) {
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
 
     lv_obj_t* hint = make_label(overlay, COL_DIM, &lv_font_montserrat_16);
-    lv_label_set_text(hint, "Tap to switch, hold to forget");
+    lv_label_set_text_fmt(hint, "Tap to switch, hold to forget   |   %.15s",
+                          update_running_version());
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -34);
 
     wifi_get(&shown);
+    update_get(&shown_update);
     draw();
     poll_timer = lv_timer_create(poll_cb, POLL_MS, NULL);
 }

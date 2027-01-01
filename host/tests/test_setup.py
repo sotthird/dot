@@ -23,6 +23,9 @@ class FakeDevice:
     def flush(self):
         pass
 
+    def reset_input_buffer(self):
+        self.replies.clear()
+
     def readline(self):
         return (self.replies.pop(0) if self.replies else "").encode()
 
@@ -40,7 +43,8 @@ class FakeDevice:
             )
         else:
             key, *values = line.removeprefix("CFG:").split("|", 1)
-            self.replies.append("CFG:OK\n" if self.handle(key, *values) else "CFG:ERR\n")
+            answer = "OK" if self.handle(key, *values) else "ERR"
+            self.replies.append(f"CFG:{answer}|{key}\n")
 
     def handle(self, key, value=""):
         if key == "wifi_add":
@@ -122,8 +126,8 @@ def test_device_ends_on_the_first_network_chosen(monkeypatch, answers):
 
 def test_wrong_password_is_asked_for_again(monkeypatch, answers):
     known(monkeypatch, [], {})
-    answers[0].extend(["oops", "right"])
-    fake = FakeDevice({"Cafe": "right"})
+    answers[0].extend(["wrong one", "right one"])
+    fake = FakeDevice({"Cafe": "right one"})
     setup.set_up_networks(Device(fake), [Network("Cafe")])
     assert fake.wifi == ("connected", "Cafe")
 
@@ -165,6 +169,64 @@ def test_full_device_says_how_to_make_room():
     fake.saved = {str(i): "" for i in range(8)}
     with pytest.raises(SetupError, match="hold a network to forget"):
         Device(fake).add_network("one more", "")
+
+
+def test_answers_that_the_log_ran_into_or_that_got_lost(monkeypatch):
+    class Noisy(FakeDevice):
+        """Loses the first answer to everything, and garbles the start of the second."""
+
+        def write(self, data):
+            super().write(data)
+            tries = self.written.count(self.written[-1])
+            answer = self.replies.pop()
+            self.replies = ["I (5) wifi: CFG\n" if tries == 1 else f"I (6) wi {answer}"]
+
+    monkeypatch.setattr(setup, "REPLY_TIMEOUT", 0.02)
+    fake = Noisy()
+    fake.wifi = ("joining", "Home")
+    device = Device(fake)
+    assert device.status().ssid == "Home"
+    assert device.send("token_test") is True
+    assert device.send("nonsense") is False
+
+
+def test_a_silent_device_is_given_up_on(monkeypatch):
+    monkeypatch.setattr(setup, "REPLY_TIMEOUT", 0.01)
+    fake = FakeDevice()
+    fake.write = lambda data: fake.written.append(data)
+    with pytest.raises(SetupError, match="no answer"):
+        Device(fake).status()
+    assert len(fake.written) == setup.REPLY_TRIES
+
+
+def test_a_late_answer_is_not_taken_for_the_next_one(monkeypatch):
+    fake = FakeDevice()
+    monkeypatch.setattr(fake, "reset_input_buffer", lambda: None)  # it comes after that, even
+    fake.replies.append("CFG:OK|wifi_add\n")
+    monkeypatch.setattr(fake, "handle", lambda key, *values: False)
+    assert Device(fake).send("wifi_join", "00") is False
+
+
+def test_older_firmware_does_not_name_the_command(monkeypatch):
+    fake = FakeDevice()
+    monkeypatch.setattr(fake, "write", lambda data: fake.replies.append("CFG:OK\n"))
+    assert Device(fake).send("token_test") is True
+
+
+@pytest.mark.parametrize("bad", ["short", "x" * 64, "é" * 32 + "x"])
+def test_passwords_that_wifi_cannot_have_are_asked_for_again(answers, bad):
+    queue, prompts = answers
+    queue.extend([bad, "long enough"])
+    fake = FakeDevice({"Home": "long enough"})
+    setup.set_up_networks(Device(fake), [Network("Home")])
+    assert fake.saved == {"Home": "long enough"}
+    assert len(prompts) == 2 and bad not in "".join(prompts)
+
+
+@pytest.mark.parametrize("good", ["", "12345678", "x" * 63, "aB" * 32])
+def test_passwords_that_wifi_can_have(answers, good):
+    answers[0].append(good)
+    assert setup.ask_password("?") == good
 
 
 def test_values_too_long_for_wifi_are_refused():
@@ -241,6 +303,16 @@ def test_token_found_between_colours():
 def test_wrapped_token_is_joined():
     wrapped = f"  {TOKEN[:70]}\r\n  {TOKEN[70:]}\r\n\r\n  Store this token securely.\r\n"
     assert claude_token.find_token(wrapped) == TOKEN
+
+
+@pytest.mark.parametrize("indent", ["", "  "])
+def test_a_token_wrapped_at_any_width_is_whole(indent):
+    assert len(TOKEN) == claude_token.FULL_LENGTH
+    for width in range(40, 130):
+        room = width - len(indent)
+        lines = [indent + TOKEN[i : i + room] for i in range(0, len(TOKEN), room)]
+        output = "\r\n".join(["Your token:", "", *lines, "", "Store this token securely."])
+        assert claude_token.find_token(output) == TOKEN, width
 
 
 def test_words_after_the_token_are_not_taken():

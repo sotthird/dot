@@ -37,12 +37,15 @@ typedef enum {
 } usage_token_t;
 
 usage_token_t usage_standalone_token(void);
+/* Another token was stored: forget what was known about the last one. */
+void usage_standalone_token_changed(void);
 /* Try the stored token now, even while a host is feeding the app. Needs Wi-Fi. */
 void usage_standalone_test_token(void);
 
 typedef enum {
-    USAGE_REFRESH_STARTED,     /* a fetch is on its way */
-    USAGE_REFRESH_LIMITED,     /* too many taps; *wait_s says when the next one is accepted */
+    USAGE_REFRESH_STARTED, /* a fetch is on its way */
+    USAGE_REFRESH_LIMITED, /* too many taps, or waiting after a failure; *wait_s says when the next
+                              one is accepted */
     USAGE_REFRESH_UNAVAILABLE, /* not standalone, or no Wi-Fi yet */
 } usage_refresh_t;
 

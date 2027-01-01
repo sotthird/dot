@@ -83,6 +83,38 @@ A new network needs the cable again, so consider adding your phone's hotspot. Th
 sees 2.4 GHz networks, and cannot use ones with a user name or a sign-in page. Passwords are stored
 unencrypted in its flash.
 
+### Updates (AMOLED)
+
+Once a day, and a minute after starting, the device looks at this repository's latest
+[release](https://github.com/sotthird/dot/releases) over Wi-Fi. If it is newer, a download icon
+appears in the status row. Tap there, then *Update to ...*: the new version is downloaded beside the
+running one, and the device restarts into it. Settings are kept. The version running now is at the
+bottom of the same screen.
+
+A new version is on trial until it has reached GitHub, normally about 20 seconds after it starts. If
+the device restarts or loses power before that, or cannot reach GitHub for 10 minutes, it goes back
+to the version before and offers the new one again.
+
+Only release builds look for updates. They have each board's standard apps, so a build of your own,
+with other apps or settings, is left alone. To get one, write `dot-amoled_2_16-full.bin` from a
+release, or build an unchanged checkout with `DOT_VERSION=v1.2.3` in the environment.
+
+Devices flashed before this existed need one more flash over USB, which also changes the partition
+layout. Delete any `firmware/sdkconfig*` you have from before first (not `sdkconfig.defaults`); the
+build stops if it is too old. `dot-host` is not updated this way, and neither is the LCD 2.1 board, which has no Wi-Fi.
+
+**To publish an update,** push a tag of the form `v1.2.3`, higher than the last one:
+
+```bash
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+GitHub builds both boards and creates the release. `dot-<board>.bin` is what devices download;
+`dot-<board>-full.bin` is for a new board, written at address 0, which erases its settings. A
+release marked as a pre-release is not offered. Whoever can publish releases here controls what the
+devices run, and they hold Wi-Fi passwords and a Claude token, so protect the account. A fork should
+set its own repository under *Dot: Radios* in menuconfig.
+
 ## Quick start
 
 **1. Flash the firmware.** Needs [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/get-started/index.html)

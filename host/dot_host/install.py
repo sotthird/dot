@@ -41,8 +41,10 @@ def stable_name(port: str) -> str:
     return port
 
 
-def unit_text(apps: Sequence[str], port: str | None) -> str:
-    command = [sys.executable, "-m", "dot_host", *apps, *(["--port", port] if port else [])]
+def unit_text(apps: Sequence[str], port: str | None, repo: str | None = None) -> str:
+    command = [sys.executable, "-m", "dot_host", *apps]
+    command += ["--port", port] if port else []
+    command += ["--repo", repo] if repo else []
     environment = {"PYTHONUNBUFFERED": "1"} | {k: os.environ[k] for k in KEPT if k in os.environ}
     lines = [
         "[Unit]",
@@ -73,6 +75,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "apps", nargs="*", metavar="app", help=f"from: {', '.join(APP_NAMES)} (default: usage)"
     )
     parser.add_argument("-p", "--port", help="serial port (default: the device plugged in now)")
+    parser.add_argument(
+        "--repo",
+        help="ci: repository to watch (default: $CI_REPO_DIR, else the current directory)",
+    )
     parser.add_argument("--remove", action="store_true", help="stop it and undo the install")
     args = parser.parse_args(argv)
     unknown = [name for name in args.apps if name not in APP_NAMES]
@@ -100,8 +106,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         if len(ports) > 1:
             sys.exit(f"Error: several devices found; choose one with --port: {', '.join(ports)}")
         port = stable_name(ports[0]) if ports else None
+        apps = args.apps or ["usage"]
+        repo = None
+        if "ci" in apps:  # the service starts in the home directory and without this environment
+            chosen = args.repo or os.getenv("CI_REPO_DIR") or "."
+            repo = str(Path(chosen).expanduser().resolve())
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(unit_text(args.apps or ["usage"], port))
+        path.write_text(unit_text(apps, port, repo))
         systemctl("daemon-reload")
         systemctl("enable", UNIT)
         systemctl("restart", UNIT)

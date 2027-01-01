@@ -15,6 +15,15 @@ static inline uint32_t usage_backoff_ms(unsigned failures) {
     return wait < USAGE_BACKOFF_MAX_MS ? wait : USAGE_BACKOFF_MAX_MS;
 }
 
+/* How long to wait for a server that sent `Retry-After: seconds`: an hour at most, 0 if it did not.
+ */
+#define USAGE_RETRY_AFTER_MAX_S 3600
+static inline uint32_t usage_retry_after_ms(long seconds) {
+    if (seconds <= 0)
+        return 0;
+    return (uint32_t)(seconds < USAGE_RETRY_AFTER_MAX_S ? seconds : USAGE_RETRY_AFTER_MAX_S) * 1000;
+}
+
 /* Minutes left until a reset that was `reset_min` away `age_min` minutes ago; -1 stays unknown. */
 static inline int usage_minutes_left(int reset_min, int age_min) {
     if (reset_min < 0)

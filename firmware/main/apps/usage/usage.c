@@ -188,7 +188,7 @@ static void update(void) {
     bool host_feeds = host_active() || (host_present() && copy.read_us && !copy.plan);
     usage_problem_t problem = host_feeds ? USAGE_OK : usage_standalone_problem();
     if (problem == USAGE_NOT_SET_UP && usb_serial_jtag_is_connected())
-        problem = USAGE_NO_HOST;
+        problem = host_present() ? USAGE_OK : USAGE_NO_HOST; /* it may only have missed a reading */
     /* One failed request is not worth mentioning while the last reading is still recent */
     if (problem == USAGE_UNREACHABLE && copy.read_us && !stale)
         problem = USAGE_OK;

@@ -38,6 +38,10 @@ reading the cards dim and the top line says how old they are, or why, in standal
 Taps are limited: at most 3 a minute and never within 5 seconds of the last one. A tap over the
 limit shows "Easy: try again in Ns" and sends nothing.
 
+**When Claude does not answer.** Both the host and the device try less and less often, up to every
+5 minutes, and wait as long as a `Retry-After` in the answer says, up to an hour. A tap does not cut
+that short. If the plan is used up, the refusal still carries the numbers, and they are shown.
+
 Off by default: turn it on under *Dot: Apps* in menuconfig.
 
 ## Where the numbers come from
@@ -122,8 +126,8 @@ between networks is described in the [main README](../../../../README.md#wi-fi-a
 - The 5-second tap limit counts the automatic requests too.
 - The top line says "Plug in, run dot-host setup" (no network or no token; on a
   cable, "Start dot-host on computer"), "No Wi-Fi", "Token rejected" or, once the
-  reading is old, "Can't reach Claude". A failed request is retried after 10 s, doubling up to
-  5 minutes. A rejected token is not retried until it changes, or you tap.
+  reading is old, "Can't reach Claude". A failed request is retried after about 10 s,
+  doubling up to 5 minutes. A rejected token is not retried until it changes, or you tap.
 - While `dot-host usage` sends the plan utilization over USB, the device stays quiet; see
   [above](#where-the-numbers-come-from).
 

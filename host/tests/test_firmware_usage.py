@@ -19,6 +19,10 @@ int main(void) {
     assert(!usage_is_plan(-1, -1, -1, -1));   /* token counts alone */
     assert(!usage_is_plan(50, 20, -1, -1));   /* budgets */
     assert(!usage_is_plan(50, -1, 10, -1));
+
+    assert(usage_retry_after_ms(0) == 0 && usage_retry_after_ms(-5) == 0);
+    assert(usage_retry_after_ms(30) == 30000);
+    assert(usage_retry_after_ms(2000000000) == 3600000);
 }
 """
 

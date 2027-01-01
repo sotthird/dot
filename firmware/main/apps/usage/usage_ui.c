@@ -438,7 +438,10 @@ static void tapped_cb(lv_event_t* e) {
             snprintf(buf, sizeof(buf), "Refreshing...");
             break;
         case USAGE_REFRESH_LIMITED:
-            snprintf(buf, sizeof(buf), "Easy: try again in %us", (unsigned)wait_s);
+            if (wait_s < 120)
+                snprintf(buf, sizeof(buf), "Easy: try again in %us", (unsigned)wait_s);
+            else
+                snprintf(buf, sizeof(buf), "Easy: try again in %um", (unsigned)(wait_s + 59) / 60);
             break;
         default:
             return;
